@@ -70,12 +70,8 @@ module FrameDetector #(
 }
 
 module IQMagnitudeAverager #(
-    param Width: u32 = 32,
-    // TODO: Determine fractions automatically
-    param Fractions: u32 = 30    ,
-    param N        : u32 = 32 * 4,
-    // TODO: Calculate B from above parameters (1 / N * (2 ** Fractions))
-    param B: signed logic<Width> = 32'b00000000100000000000000000000000,
+    param Width: u32 = 32    ,
+    param N    : u32 = 32 * 4,
 ) (
     i_mag   : input  signed logic<Width>,
     o_mag   : output signed logic<Width>,
@@ -83,12 +79,12 @@ module IQMagnitudeAverager #(
     i_rst   : input  reset              ,
     i_clk_en: input  logic              ,
 ) {
-    // TODO: Use 1'b1 as coefficients and scale in the end
-    inst moving_avg_filt: Fir #(
-        Width                   ,
-        Fractions               ,
-        N                       ,
-        Bs       : '{B repeat N},
+    inst moving_avg_filt: Averaging #(
+        Width                    ,
+        N                        ,
+        ScaleWidth    : 2        ,
+        ScaleFractions: $clog2(N),
+        Scale         : 2'b01    ,
     ) (
         i_d     : i_mag,
         o_d     : o_mag,
@@ -99,12 +95,12 @@ module IQMagnitudeAverager #(
 }
 
 module CFOEstimator #(
-    param Width: u32 = 32,
-    // TODO: Determine fractions automatically
-    param Fractions: u32 = 30   ,
-    param CfoLen   : u32 = 6 * 4,
-    // TODO: Calculate B from above parameters (1 / CfoLen * (2 ** Fractions))
-    param B: signed logic<Width> = 32'b00000010101010101010101010101010,
+    param Width : u32 = 32   ,
+    param CfoLen: u32 = 6 * 4,
+    // TODO: Calculate automatically from CfoLen
+    param ScaleWidth    : u32                      = 16                  ,
+    param ScaleFractions: u32                      = 15                  ,
+    param Scale         : signed logic<ScaleWidth> = 16'b0000010101010101,
 ) (
     i_demod : input  logic<Width>,
     o_cfo   : output logic<Width>,
@@ -112,12 +108,12 @@ module CFOEstimator #(
     i_rst   : input  reset       ,
     i_clk_en: input  logic       ,
 ) {
-    // TODO: Use 1'b1 as coefficients and scale in the end
-    inst moving_avg_filt: Fir #(
-        Width                        ,
-        Fractions                    ,
-        N        : CfoLen            ,
-        Bs       : '{B repeat CfoLen},
+    inst moving_avg_filt: Averaging #(
+        Width                 ,
+        N             : CfoLen,
+        ScaleWidth            ,
+        ScaleFractions        ,
+        Scale                 ,
     ) (
         i_d     : i_demod,
         o_d     : o_cfo  ,

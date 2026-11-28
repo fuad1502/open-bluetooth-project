@@ -25,6 +25,93 @@ module Delay #(
     assign o_d = tap_d[D - 1];
 }
 
+module Averaging #(
+    param Width         : u32                      = 32,
+    param N             : u32                      = 8 ,
+    param ScaleWidth    : u32                      = 1 ,
+    param ScaleFractions: u32                      = 0 ,
+    param Scale         : signed logic<ScaleWidth> = 1 ,
+) (
+    i_d     : input  signed logic<Width>,
+    o_d     : output logic       <Width>,
+    i_clk   : input  clock              ,
+    i_rst   : input  reset              ,
+    i_clk_en: input  logic              ,
+) {
+    const Expansion    : i32 = $clog2(N);
+    const ExpandedWidth: i32 = Width + Expansion;
+
+    var comb_d: signed logic<ExpandedWidth>;
+
+    inst comb: Comb #(
+        Width: ExpandedWidth,
+        N    : N            ,
+    ) (
+        i_d               ,
+        o_d     : comb_d  ,
+        i_clk_en: i_clk_en,
+        i_clk             ,
+        i_rst             ,
+    );
+
+    var integrator_d: signed logic<ExpandedWidth>;
+
+    inst integrator: Integrator #(
+        Width: ExpandedWidth,
+    ) (
+        i_d  : comb_d      ,
+        o_d  : integrator_d,
+        i_clk: i_clk       ,
+        i_rst: i_rst       ,
+    );
+
+    const MultiplierWidth: i32  = ExpandedWidth + ScaleWidth;
+    const MultiplierType : type = signed logic<MultiplierWidth>;
+
+    let mult_d: MultiplierType = integrator_d as MultiplierType * Scale as MultiplierType;
+
+    assign o_d = (mult_d >> ScaleFractions) as Width;
+}
+
+module Integrator #(
+    param Width: u32 = 32,
+) (
+    i_d  : input  signed logic<Width>,
+    o_d  : output signed logic<Width>,
+    i_clk: input  clock              ,
+    i_rst: input  reset              ,
+) {
+    always_ff {
+        o_d = o_d + i_d;
+    }
+}
+
+module Comb #(
+    param Width: u32 = 32,
+    param N    : u32 = 2 ,
+) (
+    i_d     : input  signed logic<Width>,
+    o_d     : output signed logic<Width>,
+    i_clk   : input  clock              ,
+    i_clk_en: input  logic              ,
+    i_rst   : input  reset              ,
+) {
+    var delayed: signed logic<Width> [N];
+
+    always_ff {
+        if i_clk_en {
+            o_d = i_d - delayed[N - 1];
+            for i in 0..N {
+                if i == 0 {
+                    delayed[i] = i_d;
+                } else {
+                    delayed[i] = delayed[i - 1];
+                }
+            }
+        }
+    }
+}
+
 module Fir #(
     param Width    : u32                     = 32     ,
     param Fractions: u32                     = 27     ,

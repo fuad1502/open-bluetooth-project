@@ -99,45 +99,6 @@ module Cic #(
     );
 }
 
-module Integrator #(
-    param Width: u32 = 32,
-) (
-    i_d  : input  signed logic<Width>,
-    o_d  : output signed logic<Width>,
-    i_clk: input  clock              ,
-    i_rst: input  reset              ,
-) {
-    always_ff {
-        o_d = o_d + i_d;
-    }
-}
-
-module Comb #(
-    param Width: u32 = 32,
-    param N    : u32 = 2 ,
-) (
-    i_d     : input  signed logic<Width>,
-    o_d     : output signed logic<Width>,
-    i_clk   : input  clock              ,
-    i_clk_en: input  logic              ,
-    i_rst   : input  reset              ,
-) {
-    var delayed: signed logic<Width> [N];
-
-    always_ff {
-        if i_clk_en {
-            o_d = i_d - delayed[N - 1];
-            for i in 0..N {
-                if i == 0 {
-                    delayed[i] = i_d;
-                } else {
-                    delayed[i] = delayed[i - 1];
-                }
-            }
-        }
-    }
-}
-
 #[test(test_cic)]
 module test_cic {
     inst clk: $tb::clock_gen;
