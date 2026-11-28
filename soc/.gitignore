@@ -1,0 +1,16 @@
+# Python artifacts
+__pycache__
+pyrightconfig.json
+
+# LiteX artifacts
+*.bin
+*.fbi
+csr.csv
+build/
+demo/
+
+# Vivado artifacts
+vivado*.jou
+vivado*.log
+.Xil/
+
