@@ -50,23 +50,50 @@ class _CRG(LiteXModule):
 
 
 class BaseSoC(SoCCore):
-    def __init__(self, sys_clk_freq=100e6, **kwargs):
+    def __init__(self, sys_clk_freq=100e6, use_ps7_uart=True, **kwargs):
         platform = tul_pynq_z2.Platform()
 
         # CRG --------------------------------------------------------------------------------------
         self.crg = _CRG(platform, sys_clk_freq)
 
         # SoCCore ----------------------------------------------------------------------------------
-        if kwargs["uart_name"] == "serial":
+        if use_ps7_uart:
+            # Route the LiteX UART to the PS7 EMIO UART1. The PS7 is initialized after
+            # bitstream loading by bridge_uart.tcl, which also bridges PS UART0 (the onboard
+            # USB-UART) to UART1. See soc/openocd/bridge_uart.tcl.
+            uart_pads = Record([("tx", 1), ("rx", 1)])
+            kwargs["uart_name"] = "serial"
+        else:
+            # Use the Pmod USB-UART adapter on JB.
+            uart_pads = None
             if kwargs.get("uart_name", "serial") == "serial":
-                kwargs["uart_name"] = "usb_uart"  # Use USB-UART Pmod on JB.
+                kwargs["uart_name"] = "usb_uart"
         SoCCore.__init__(
-            self, platform, sys_clk_freq, ident="LiteX SoC on Pynq Z2", **kwargs
+            self,
+            platform,
+            sys_clk_freq,
+            ident="LiteX SoC on Pynq Z2",
+            uart_pads=uart_pads,
+            **kwargs,
         )
 
         # Zynq7000 Integration ---------------------------------------------------------------------
         if kwargs.get("cpu_type", None) == "zynq7000":
             raise NotImplementedError
+
+        # PS7 EMIO UART ----------------------------------------------------------------------------
+        if use_ps7_uart:
+            self.specials += (  # pyright: ignore[reportOperatorIssue]
+                Instance(
+                    "PS7",
+                    o_EMIOUART1TX=uart_pads.rx,  # pyright: ignore[reportAttributeAccessIssue, reportOptionalMemberAccess]
+                    i_EMIOUART1RX=uart_pads.tx,  # pyright: ignore[reportAttributeAccessIssue, reportOptionalMemberAccess]
+                    i_EMIOUART1CTSN=0,
+                    i_EMIOUART1DCDN=0,
+                    i_EMIOUART1DSRN=0,
+                    i_EMIOUART1RIN=0,
+                )
+            )
 
         # BLE PHY ----------------------------------------------------------------------------------
         led3 = platform.request("user_led", 3)
@@ -97,10 +124,19 @@ def main():
         type=float,
         help="System clock frequency.",
     )
+    parser.add_target_argument(
+        "--use-usb-uart",
+        action="store_true",
+        help="Use the Pmod USB-UART on JB instead of the PS7 EMIO UART.",
+    )
     add_pmod_args(parser)
     args = parser.parse_args()
 
-    soc = BaseSoC(sys_clk_freq=args.sys_clk_freq, **parser.soc_argdict)
+    soc = BaseSoC(
+        sys_clk_freq=args.sys_clk_freq,
+        use_ps7_uart=not args.use_usb_uart,
+        **parser.soc_argdict,
+    )
     add_pmods(soc, args.pmod)
     builder = Builder(soc, **parser.builder_argdict)
     if args.build:
