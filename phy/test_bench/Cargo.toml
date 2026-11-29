@@ -10,6 +10,9 @@ crate-type = ["cdylib"]
 rand = "0.10.4"
 rustfft = "6.4.1"
 veryl-component = "0.1.2"
+ndarray = "0.17.2"
+ndarray-npy = { version = "0.11.0" }
+num-complex = "0.4"
 
 # Standalone package: keep it out of any enclosing cargo workspace.
 [workspace]

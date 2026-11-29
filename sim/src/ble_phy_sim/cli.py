@@ -252,6 +252,25 @@ def main() -> None:
     # Get IQ data from MAX2830
     iq_max2830 = max2830_demod(iq, fc_in, fs_in, lo_f)
 
+    # Test signal
+    # test_signal = np.array([1.0 + 0.5j, -1.0 - 0.5j], dtype=np.complex64)
+    # np.save("test_signal.npy", test_signal)
+
+    # Save IQ data for Veryl test_bench
+    # scale = max(max(np.real(iq_max2830)), max(np.imag(iq_max2830)))
+    # np.save(
+    #     f"iq_max2830_20msps_{ch_idx}.npy",
+    #     iq_max2830 / scale,
+    # )
+
+    # Save single frame IQ data for Veryl test_bench
+    # iq_single_frame = iq_max2830[3200 * 5 : 4600 * 5]
+    # scale = max(max(np.real(iq_single_frame)), max(np.imag(iq_single_frame)))
+    # np.save(
+    #     f"iq_max2830_20msps_{ch_idx}_single_frame.npy",
+    #     iq_single_frame / scale,
+    # )
+
     # ==========================================================================
     # BASEBAND (FPGA)
     # ==========================================================================
