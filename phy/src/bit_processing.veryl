@@ -15,12 +15,17 @@ module BitProcessing #(
     i_rst     : input  reset                         ,
     i_clk_en  : input  logic                         ,
 ) {
+    let clk_en: logic = i_clk_en && i_sample;
+
     /* Find Access Address */
     var aa_buffer  : logic<31>;
     var found_frame: logic    ;
 
     always_ff {
-        if i_clk_en && !found_frame {
+        if_reset {
+            aa_buffer   = 0;
+            found_frame = 0;
+        } else if clk_en && !found_frame {
             aa_buffer[30] = i_bit;
             for i in 1..31 {
                 aa_buffer[30 - i] = aa_buffer[31 - i];
@@ -42,7 +47,7 @@ module BitProcessing #(
         o_bit        : bit_dewhiten,
         i_clk                      ,
         i_rst                      ,
-        i_clk_en                   ,
+        i_clk_en     : clk_en      ,
     );
 
     /* Latch PDU header */
@@ -51,7 +56,10 @@ module BitProcessing #(
     let pdu_len      = o_header[15:8];
 
     always_ff {
-        if i_clk_en && found_frame && !found_header {
+        if_reset {
+            header_count = 0;
+            o_header     = 0;
+        } else if clk_en && found_frame && !found_header {
             header_count               += 1;
             o_header[PDUHeaderLen - 1] =  bit_dewhiten;
             for i in 1..PDUHeaderLen {
@@ -65,7 +73,10 @@ module BitProcessing #(
     let found_pdu: logic                        = found_header && (pdu_count >> 3) == pdu_len;
 
     always_ff {
-        if i_clk_en && found_header && !found_pdu {
+        if_reset {
+            pdu_count = 0;
+            o_pdu     = 0;
+        } else if clk_en && found_header && !found_pdu {
             pdu_count            += 1;
             o_pdu[PDUMaxLen - 1] =  bit_dewhiten;
             for i in 1..PDUMaxLen {
@@ -86,11 +97,14 @@ module BitProcessing #(
         o_crc        : crc_lsfr                 ,
         i_clk                                   ,
         i_rst                                   ,
-        i_clk_en                                ,
+        i_clk_en     : clk_en                   ,
     );
 
     always_ff {
-        if i_clk_en && found_pdu && !calc_crc {
+        if_reset {
+            calculated_crc = 0;
+            calc_crc       = 0;
+        } else if clk_en && found_pdu && !calc_crc {
             for i in 0..CRCLen {
                 calculated_crc[i] = crc_lsfr[CRCLen - i - 1];
             }
@@ -104,7 +118,10 @@ module BitProcessing #(
     var received_crc: logic<CRCLen>            ;
 
     always_ff {
-        if i_clk_en && found_pdu && !found_crc {
+        if_reset {
+            crc_count    = 0;
+            received_crc = 0;
+        } else if clk_en && found_pdu && !found_crc {
             crc_count                += 1;
             received_crc[CRCLen - 1] =  bit_dewhiten;
             for i in 1..CRCLen {
@@ -113,7 +130,7 @@ module BitProcessing #(
         }
     }
 
-    assign o_valid = received_crc == calculated_crc;
+    assign o_valid = found_crc && received_crc == calculated_crc;
 }
 
 module Dewhiten (

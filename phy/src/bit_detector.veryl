@@ -2,7 +2,7 @@ module BitDetector #(
     param Width              : u32                 = 32       ,
     param Fractions          : u32                 = 29       ,
     param PhaseErrorThreshold: signed logic<Width> = (1 << 28),
-    param GardnerLoopKp      : signed logic<Width> = 1        ,
+    param GardnerLoopKp      : signed logic<Width> = 3        ,
 ) (
     i_demod : input  signed logic<Width>,
     i_cfo   : input  signed logic<Width>,

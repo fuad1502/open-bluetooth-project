@@ -1,8 +1,170 @@
 module Top #(
-    param Width: u32 = 32,
+    param Width       : u32 = 32     ,
+    param PDUHeaderLen: u32 = 16     ,
+    param PDUMaxLen   : u32 = 256 * 8,
+    param CRCLen      : u32 = 24     ,
 ) (
-    i_inphase   : input signed logic<Width>,
-    i_quadrature: input signed logic<Width>,
-    i_clk       : input clock              ,
-    i_rst       : input reset              ,
-) {}
+    i_inphase       : input  signed logic<Width>       ,
+    i_quadrature    : input  signed logic<Width>       ,
+    i_aa            : input  logic       <32>          ,
+    i_ch_idx        : input  logic       <6>           ,
+    i_abort         : input  logic                     ,
+    o_header        : output logic       <PDUHeaderLen>,
+    o_timestamp     : output logic       <64>          ,
+    o_ch_idx        : output logic       <6>           ,
+    o_pdu           : output logic       <PDUMaxLen>   ,
+    o_valid         : output logic                     ,
+    o_header_detect : output logic                     ,
+    o_pdu_detect    : output logic                     ,
+    i_header_pending: input  logic                     ,
+    i_pdu_pending   : input  logic                     ,
+    i_clk           : input  clock                     ,
+    i_rst           : input  reset                     ,
+    i_clk_en        : input  logic                     ,
+) {
+    var inphase      : signed logic<Width>;
+    var quadrature   : signed logic<Width>;
+    var sample_clk_en: logic              ;
+
+    inst decimator_i: CicDecimator (
+        i_d     : i_inphase    ,
+        o_d     : inphase      ,
+        o_clk_en: sample_clk_en,
+        i_clk                  ,
+        i_rst                  ,
+        i_clk_en               ,
+    );
+
+    inst decimator_q: CicDecimator (
+        i_d     : i_quadrature,
+        o_d     : quadrature  ,
+        o_clk_en: _           ,
+        i_clk                 ,
+        i_rst                 ,
+        i_clk_en              ,
+    );
+
+    var demod: signed logic<Width>;
+    var mag  : signed logic<Width>;
+
+    inst demodulator: GmskDemodulator (
+        i_inphase   : inphase      ,
+        i_quadrature: quadrature   ,
+        o_freq      : demod        ,
+        o_mag       : mag          ,
+        i_clk                      ,
+        i_rst                      ,
+        i_clk_en    : sample_clk_en,
+    );
+
+    var delayed_demod: signed logic<Width>;
+    var aa_match     : logic              ;
+    var cfo          : signed logic<Width>;
+
+    inst frame_detector: FrameDetector #(
+        AAMatchThreshold    : 800000000,
+        IQMagnitudeThreshold: 100000000,
+    ) (
+        i_demod   : demod        ,
+        i_mag     : mag          ,
+        i_aa                     ,
+        o_demod   : delayed_demod,
+        o_aa_match: aa_match     ,
+        o_cfo     : cfo          ,
+        i_clk                    ,
+        i_rst                    ,
+        i_clk_en  : sample_clk_en,
+    );
+
+    // TODO: use `reset` data type
+    var processing_frame: logic;
+
+    always_ff {
+        if_reset {
+            processing_frame = 0;
+        } else if sample_clk_en {
+            if aa_match {
+                processing_frame = 1;
+            }
+        }
+    }
+
+    var detected_bit   : logic;
+    var detected_sample: logic;
+
+    inst bit_detector: BitDetector (
+        i_demod : delayed_demod            ,
+        i_cfo   : cfo                      ,
+        o_bit   : detected_bit             ,
+        o_sample: detected_sample          ,
+        i_clk                              ,
+        i_rst   : processing_frame as reset,
+        i_clk_en: sample_clk_en            ,
+    );
+
+    inst bit_processing: BitProcessing (
+        i_bit   : detected_bit             ,
+        i_sample: detected_sample          ,
+        i_aa                               ,
+        i_ch_idx                           ,
+        o_pdu                              ,
+        o_header                           ,
+        o_valid                            ,
+        i_clk                              ,
+        i_rst   : processing_frame as reset,
+        i_clk_en: sample_clk_en            ,
+    );
+}
+
+#[test(top_test)]
+module top_test {
+    inst clk: $tb::clock_gen;
+    inst rst: $tb::reset_gen ( clk );
+
+    var o_inphase   : signed logic<32>;
+    var o_quadrature: signed logic<32>;
+
+    inst quadrature_gen: $comp::quadrature_generator #(
+        Width    : 32                                                     ,
+        Fractions: 30                                                     ,
+        FilePath : "test_bench/data/iq_max2830_20msps_39_single_frame.npy",
+    ) (
+        o_inphase     ,
+        o_quadrature  ,
+        clk           ,
+        rst           ,
+    );
+
+    var o_valid: logic;
+
+    inst top: Top (
+        i_inphase       : o_inphase   ,
+        i_quadrature    : o_quadrature,
+        i_aa            : 32'h8E89BED6,
+        i_ch_idx        : 39          ,
+        i_abort         : 0           ,
+        o_header        : _           ,
+        o_timestamp     : _           ,
+        o_ch_idx        : _           ,
+        o_pdu           : _           ,
+        o_valid                       ,
+        o_header_detect : _           ,
+        o_pdu_detect    : _           ,
+        i_header_pending: 0           ,
+        i_pdu_pending   : 0           ,
+        i_clk           : clk         ,
+        i_rst           : rst         ,
+        i_clk_en        : 1           ,
+    );
+
+    initial {
+        rst.assert();
+        for _ in 0..((100 + 8 + 32 + 208 + 24) * 4 * 5) {
+            clk.next();
+            if o_valid {
+                break;
+            }
+        }
+        $assert(o_valid);
+    }
+}
