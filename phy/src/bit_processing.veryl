@@ -1,13 +1,13 @@
 module BitProcessing #(
-    param PDUHeaderLen: u32 = 16 ,
-    param PDUMaxLen   : u32 = 256,
-    param CRCLen      : u32 = 24 ,
+    param PDUHeaderLen: u32 = 16     ,
+    param PDUMaxLen   : u32 = 256 * 8,
+    param CRCLen      : u32 = 24     ,
 ) (
     i_bit     : input  logic                         ,
     i_sample  : input  logic                         ,
     i_aa      : input  logic<32>                     ,
     i_ch_idx  : input  logic<6>                      ,
-    i_crc_init: input  logic<24>           = 'h555555,
+    i_crc_init: input  logic<CRCLen>       = 'h555555,
     o_pdu     : output logic<PDUMaxLen>              ,
     o_header  : output logic<PDUHeaderLen>           ,
     o_valid   : output logic                         ,
@@ -61,8 +61,8 @@ module BitProcessing #(
     }
 
     /* Latch PDU */
-    var pdu_count: logic<$clog2(PDUMaxLen * 8 + 1)>;
-    let found_pdu: logic                            = found_header && (pdu_count >> 3) == pdu_len;
+    var pdu_count: logic<$clog2(PDUMaxLen + 1)>;
+    let found_pdu: logic                        = found_header && (pdu_count >> 3) == pdu_len;
 
     always_ff {
         if i_clk_en && found_header && !found_pdu {
@@ -189,16 +189,16 @@ module bit_processing_test {
     const access_address: u32 = 32'h8E89BED6;
 
     // Raw bits from demodulated `Wearable_device_dataset/_example_radio_data/radio.data`. Channel 39, Frame 0.
-    const channel_idx   : u32 = 39;
-    const num_of_bits   : u32 = 286;
-    const bits: logic<num_of_bits> = {
+    const channel_idx: u32                = 39;
+    const num_of_bits: u32                = 286;
+    const bits       : logic<num_of_bits> = {
         286'b1010111011101000111100100100010010101111010011000111000111111010111111001001011011100111000001011101101010011001101000010100100100100100101000000101111101110101100011011010101110000101100110000100101111101101000010100101101101110100010110101111111100011101000100110111110110101101010101
     };
 
-    var i_bit   : logic     ;
-    var o_pdu   : logic<256>;
-    var o_header: logic<16> ;
-    var o_valid : logic     ;
+    var i_bit   : logic         ;
+    var o_pdu   : logic<256 * 8>;
+    var o_header: logic<16>     ;
+    var o_valid : logic         ;
 
     inst bit_processing: BitProcessing (
         i_bit                   ,
@@ -231,8 +231,8 @@ module bit_processing_test {
         $assert(bit_processing.o_header == 'b0001101001100000);
         $assert(bit_processing.pdu_len == 26);
         $assert(
-            bit_processing.o_pdu
-                == 'b0000000000110101010011010101100000110000001100000011000000110001001011010100100001010111010111110100010101001100000010010000111111111110000000110000001100000011010101101011100100000000000000000111001011110000000000000000000000000000000000000000000000000000,
+            bit_processing.o_pdu[(256 * 8 - 1)-:(26 * 8)]
+                == 'b0000000000110101010011010101100000110000001100000011000000110001001011010100100001010111010111110100010101001100000010010000111111111110000000110000001100000011010101101011100100000000000000000111001011110000,
         );
     }
 }
