@@ -25,6 +25,31 @@ module Delay #(
     assign o_d = tap_d[D - 1];
 }
 
+module Timestamp #(
+    param Period: u32 = 20000000,
+) (
+    o_timestamp: output logic<64>,
+    i_clk      : input  clock    ,
+    i_rst      : input  reset    ,
+    i_clk_en   : input  logic    ,
+) {
+    var counter: logic<$clog2(Period + 1)>;
+
+    always_ff {
+        if_reset {
+            o_timestamp = 0;
+            counter     = 0;
+        } else if i_clk_en {
+            if counter == Period - 1 {
+                o_timestamp += 1;
+                counter     =  0;
+            } else {
+                counter += 1;
+            }
+        }
+    }
+}
+
 module Averaging #(
     param Width         : u32                      = 32,
     param N             : u32                      = 8 ,
