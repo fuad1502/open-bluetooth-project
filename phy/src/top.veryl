@@ -1,9 +1,10 @@
 module Top #(
-    param Width       : u32 = 32     ,
-    param PDUHeaderLen: u32 = 16     ,
-    param PDUMaxLen   : u32 = 256 * 8,
-    param CRCLen      : u32 = 24     ,
-    param BufferDepth : u32 = 1024   ,
+    param Width          : u32 = 32                             ,
+    param PDUHeaderLen   : u32 = 16                             ,
+    param PDUMaxLen      : u32 = 256 * 8                        ,
+    param CRCLen         : u32 = 24                             ,
+    param MaxReceiveCount: u32 = 4                              ,
+    param BufferDepth    : u32 = MaxReceiveCount * PDUMaxLen / 8,
 ) (
     i_inphase       : input  signed logic<Width>              ,
     i_quadrature    : input  signed logic<Width>              ,
@@ -140,27 +141,28 @@ module Top #(
         i_clk_en              ,
     );
 
-    const MetadataWidth: u32                  = 64 + 6 + 32 + 1;
-    var   push_metadata: logic               ;
-    var   metadata_in  : logic<MetadataWidth>;
-    var   metadata_head: logic<MetadataWidth>;
+    const MetadataWidth    : u32                            = 64 + 6 + 32 + 1;
+    var   push_metadata    : logic                         ;
+    var   metadata_head_ptr: logic<$clog2(MaxReceiveCount)>;
+    var   metadata_in      : logic<MetadataWidth>          ;
+    var   metadata_head    : logic<MetadataWidth>          ;
 
     assign metadata_in = {latched_timestamp, latched_ch_idx, latched_aa, valid};
     assign {o_timestamp, o_ch_idx, o_aa, o_valid} = metadata_head;
 
     inst metadata_fifo: FifoSymmetric #(
-        Width: MetadataWidth,
+        Width: MetadataWidth  ,
+        Depth: MaxReceiveCount,
     ) (
-        i_data     : metadata_in  ,
-        i_push     : push_metadata,
-        i_pop      : 0            ,
-        i_rd_ptr   : 0            ,
-        o_rd_data  : _            ,
-        o_head_ptr : _            ,
-        o_head_data: metadata_head,
-        o_count    : _            ,
-        i_clk                     ,
-        i_rst                     ,
+        i_data    : metadata_in      ,
+        i_push    : push_metadata    ,
+        i_pop     : 0                ,
+        i_rd_ptr  : metadata_head_ptr,
+        o_rd_data : metadata_head    ,
+        o_head_ptr: metadata_head_ptr,
+        o_count   : _                ,
+        i_clk                        ,
+        i_rst                        ,
     );
 
     always_ff {
@@ -191,44 +193,54 @@ module FifoSymmetric #(
     param Width: u32 = 128,
     param Depth: u32 = 8  ,
 ) (
-    i_data     : input  logic<Width>        ,
-    i_push     : input  logic               ,
-    i_pop      : input  logic               ,
-    i_rd_ptr   : input  logic<$clog2(Depth)>,
-    o_rd_data  : output logic<Width>        ,
-    o_head_ptr : output logic<$clog2(Depth)>,
-    o_head_data: output logic<Width>        ,
-    o_count    : output logic<$clog2(Depth)>,
-    i_clk      : input  clock               ,
-    i_rst      : input  reset               ,
+    i_data    : input  logic<Width>            ,
+    i_push    : input  logic                   ,
+    i_pop     : input  logic                   ,
+    i_rd_ptr  : input  logic<$clog2(Depth)>    ,
+    o_head_ptr: output logic<$clog2(Depth)>    ,
+    o_rd_data : output logic<Width>            ,
+    o_count   : output logic<$clog2(Depth + 1)>,
+    i_clk     : input  clock                   ,
+    i_rst     : input  reset                   ,
 ) {
     var buffer  : logic<Width>             [Depth];
     var tail_ptr: logic<$clog2(Depth)>            ;
     var head_ptr: logic<$clog2(Depth)>            ;
     var count   : logic<$clog2(Depth + 1)>        ;
 
+    let empty   : logic                = count == 0;
+    let full    : logic                = count == Depth as ($clog2(Depth + 1));
+    let last_ptr: logic<$clog2(Depth)> = (Depth - 1) as ($clog2(Depth));
+    let do_push : logic                = i_push && (!full || i_pop);
+    let do_pop  : logic                = i_pop && !empty;
+
     always_ff {
         if_reset {
-            buffer   = '{0 repeat 8};
-            tail_ptr = 0;
-            head_ptr = 0;
-            count    = 0;
+            // TODO: Check if this prevents allocating BRAM
+            buffer    = '{default: 0};
+            tail_ptr  = 0;
+            head_ptr  = 0;
+            count     = 0;
+            o_rd_data = 0;
         } else {
-            if i_push && count <: Depth {
-                buffer[tail_ptr] =  i_data;
-                tail_ptr         += 1;
-                count            += 1;
-            } else if i_pop && count >: 0 {
-                head_ptr += 1;
-                count    -= 1;
+            if do_push {
+                buffer[tail_ptr] = i_data;
+                tail_ptr         = if tail_ptr == last_ptr ? 0 : tail_ptr + 1;
             }
+            if do_pop {
+                head_ptr = if head_ptr == last_ptr ? 0 : head_ptr + 1;
+            }
+            case {do_push, do_pop} {
+                2'b10  : count += 1;
+                2'b01  : count -= 1;
+                default: {}
+            }
+            o_rd_data = buffer[i_rd_ptr];
         }
     }
 
-    assign o_rd_data   = buffer[i_rd_ptr];
-    assign o_head_ptr  = head_ptr;
-    assign o_head_data = buffer[head_ptr];
-    assign o_count     = count;
+    assign o_count    = count;
+    assign o_head_ptr = head_ptr;
 }
 
 #[test(top_test)]
