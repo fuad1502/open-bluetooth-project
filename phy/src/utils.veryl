@@ -59,10 +59,11 @@ module Averaging #(
     inst integrator: Integrator #(
         Width: ExpandedWidth,
     ) (
-        i_d  : comb_d      ,
-        o_d  : integrator_d,
-        i_clk: i_clk       ,
-        i_rst: i_rst       ,
+        i_d     : comb_d      ,
+        o_d     : integrator_d,
+        i_clk                 ,
+        i_rst                 ,
+        i_clk_en              ,
     );
 
     const MultiplierWidth: i32  = ExpandedWidth + ScaleWidth;
@@ -76,13 +77,16 @@ module Averaging #(
 module Integrator #(
     param Width: u32 = 32,
 ) (
-    i_d  : input  signed logic<Width>,
-    o_d  : output signed logic<Width>,
-    i_clk: input  clock              ,
-    i_rst: input  reset              ,
+    i_d     : input  signed logic<Width>,
+    o_d     : output signed logic<Width>,
+    i_clk   : input  clock              ,
+    i_rst   : input  reset              ,
+    i_clk_en: input  logic              ,
 ) {
     always_ff {
-        o_d = o_d + i_d;
+        if i_clk_en {
+            o_d = o_d + i_d;
+        }
     }
 }
 

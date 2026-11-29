@@ -1,4 +1,4 @@
-module Cic #(
+module CicDecimator #(
     param Width : u32 = 32,
     param Stages: u32 = 4 ,
     param N     : u32 = 2 ,
@@ -9,6 +9,7 @@ module Cic #(
     o_clk_en: output logic              ,
     i_clk   : input  clock              ,
     i_rst   : input  reset              ,
+    i_clk_en: input  logic              ,
 ) {
     const Expansion    : i32 = Stages * $clog2(N * R);
     const ExpandedWidth: i32 = Width + Expansion;
@@ -22,10 +23,11 @@ module Cic #(
         inst integrator: Integrator #(
             Width: ExpandedWidth,
         ) (
-            i_d  : integrator_d[i - 1],
-            o_d  : integrator_d[i]    ,
-            i_clk: i_clk              ,
-            i_rst: i_rst              ,
+            i_d     : integrator_d[i - 1],
+            o_d     : integrator_d[i]    ,
+            i_clk                        ,
+            i_rst                        ,
+            i_clk_en                     ,
         );
     }
 
@@ -37,13 +39,15 @@ module Cic #(
     var   o_down_sampled: signed logic<ExpandedWidth>;
 
     always_ff {
-        if counter == (R - 1) as CounterWidth {
-            o_down_sampled = o_integrator;
-            o_clk_en       = 1;
-            counter        = 0;
-        } else {
-            o_clk_en =  0;
-            counter  += 1;
+        if i_clk_en {
+            if counter == (R - 1) as CounterWidth {
+                o_down_sampled = o_integrator;
+                o_clk_en       = 1;
+                counter        = 0;
+            } else {
+                o_clk_en =  0;
+                counter  += 1;
+            }
         }
     }
 
@@ -109,7 +113,7 @@ module test_cic {
     var o_d     : signed logic<32>;
     var o_clk_en: logic           ;
 
-    inst dut: Cic #(
+    inst dut: CicDecimator #(
         Width: 32,
     ) (
         i_d          ,
@@ -117,6 +121,7 @@ module test_cic {
         o_clk_en     ,
         i_clk   : clk,
         i_rst   : rst,
+        i_clk_en: 1  ,
     );
 
     inst data_gen: $comp::generator #(
