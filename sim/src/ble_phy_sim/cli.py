@@ -264,12 +264,25 @@ def main() -> None:
     # )
 
     # Save single frame IQ data for Veryl test_bench
-    # iq_single_frame = iq_max2830[3200 * 5 : 4600 * 5]
+    # frame = 0
+    # start = 3200
+    # end = 4600
+    # frame = 1
+    # start = 5000
+    # end = 6000
+    # frame = 2
+    # start = 6300
+    # end = 7000
+    # frame = 3
+    # start = 10000
+    # end = 11600
+    # iq_single_frame = iq_max2830[start * 5 : end * 5]
     # scale = max(max(np.real(iq_single_frame)), max(np.imag(iq_single_frame)))
     # np.save(
-    #     f"iq_max2830_20msps_{ch_idx}_single_frame.npy",
+    #     f"iq_max2830_20msps_{ch_idx}_{frame}.npy",
     #     iq_single_frame / scale,
     # )
+    # iq_max2830 = iq_single_frame / scale
 
     # ==========================================================================
     # BASEBAND (FPGA)
