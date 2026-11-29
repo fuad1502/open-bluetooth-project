@@ -3,17 +3,20 @@ module BitProcessing #(
     param PDUMaxLen   : u32 = 256 * 8,
     param CRCLen      : u32 = 24     ,
 ) (
-    i_bit     : input  logic                         ,
-    i_sample  : input  logic                         ,
-    i_aa      : input  logic<32>                     ,
-    i_ch_idx  : input  logic<6>                      ,
-    i_crc_init: input  logic<CRCLen>       = 'h555555,
-    o_pdu     : output logic<PDUMaxLen>              ,
-    o_header  : output logic<PDUHeaderLen>           ,
-    o_valid   : output logic                         ,
-    i_clk     : input  clock                         ,
-    i_rst     : input  reset                         ,
-    i_clk_en  : input  logic                         ,
+    i_bit     : input logic                   ,
+    i_sample  : input logic                   ,
+    i_aa      : input logic<32>               ,
+    i_ch_idx  : input logic<6>                ,
+    i_crc_init: input logic<CRCLen> = 'h555555,
+    // TODO: Remove o_pdu and o_header
+    o_pdu         : output logic<PDUMaxLen>   ,
+    o_header      : output logic<PDUHeaderLen>,
+    o_valid       : output logic              ,
+    o_pdu_bytes   : output logic<8>           ,
+    o_pdu_bytes_en: output logic              ,
+    i_clk         : input  clock              ,
+    i_rst         : input  reset              ,
+    i_clk_en      : input  logic              ,
 ) {
     let clk_en: logic = i_clk_en && i_sample;
 
@@ -131,6 +134,32 @@ module BitProcessing #(
     }
 
     assign o_valid = found_crc && received_crc == calculated_crc;
+
+    /* PDU & CRC bytes */
+    var byte_counter: logic<$clog2(8)>;
+    var pdu_byte    : logic<8>        ;
+
+    always_ff {
+        if_reset {
+            pdu_byte       = 0;
+            byte_counter   = 0;
+            o_pdu_bytes    = 0;
+            o_pdu_bytes_en = 0;
+        } else if clk_en && found_frame && !found_crc {
+            pdu_byte[7] = bit_dewhiten;
+            for i in 1..8 {
+                pdu_byte[8 - i - 1] = pdu_byte[8 - i];
+            }
+            byte_counter += 1;
+
+            if byte_counter == 7 {
+                o_pdu_bytes    = {bit_dewhiten, pdu_byte[7:1]};
+                o_pdu_bytes_en = 1;
+            } else {
+                o_pdu_bytes_en = 0;
+            }
+        }
+    }
 }
 
 module Dewhiten (
@@ -216,18 +245,23 @@ module bit_processing_test {
     var o_pdu   : logic<256 * 8>;
     var o_header: logic<16>     ;
     var o_valid : logic         ;
+    // TODO: Check these in test
+    var o_pdu_bytes   : logic<8>;
+    var o_pdu_bytes_en: logic   ;
 
     inst bit_processing: BitProcessing (
-        i_bit                   ,
-        i_sample: 1             ,
-        i_aa    : access_address,
-        i_ch_idx: channel_idx   ,
-        o_pdu                   ,
-        o_header                ,
-        o_valid                 ,
-        i_clk   : clk           ,
-        i_rst   : rst           ,
-        i_clk_en: 1             ,
+        i_bit                         ,
+        i_sample      : 1             ,
+        i_aa          : access_address,
+        i_ch_idx      : channel_idx   ,
+        o_pdu                         ,
+        o_header                      ,
+        o_valid                       ,
+        o_pdu_bytes                   ,
+        o_pdu_bytes_en                ,
+        i_clk         : clk           ,
+        i_rst         : rst           ,
+        i_clk_en      : 1             ,
     );
 
     initial {
