@@ -408,9 +408,9 @@ module top_test {
     var o_quadrature: signed logic<32>;
 
     inst quadrature_gen: $comp::quadrature_generator #(
-        Width    : 32                                          ,
-        Fractions: 30                                          ,
-        FilePath : "test_bench/data/iq_max2830_20msps_39_3.npy",
+        Width    : 32                                        ,
+        Fractions: 30                                        ,
+        FilePath : "test_bench/data/iq_max2830_20msps_39.npy",
     ) (
         o_inphase     ,
         o_quadrature  ,
@@ -453,8 +453,12 @@ module top_test {
         i_clk_en        : 1           ,
     );
 
-    var header_detect_count: logic<3>;
-    var pdu_detect_count   : logic<3>;
+    var header_detect_count: logic<3>              ;
+    var pdu_detect_count   : logic<3>              ;
+    let expected_headers   : logic<16>          [4] = '{
+        16'b0001101001100000, 16'b0000110011000011, 16'b0000011001000100, 16'b0010000101100010
+    };
+    let expected_pdu_lens  : logic<$clog2(256)> [4] = '{26, 12, 6, 33};
 
     initial {
         header_detect_count = 0;
@@ -463,58 +467,58 @@ module top_test {
         i_pdu_pending       = 0;
 
         rst.assert();
-        for _ in 0..(1000 * 4 * 5) {
-            clk.next();
-
-            if o_header_detect {
-                header_detect_count += 1;
-                i_header_pending    =  1;
-
-                // Ensure header is valid one cycle after & interrupt is cleared
+        for i in 0..4 {
+            for _ in 0..(5000 * 4 * 5) {
                 clk.next();
-                if header_detect_count == 1 {
+
+                if o_header_detect {
+                    header_detect_count += 1;
+                    i_header_pending    =  1;
+
+                    // Ensure header is valid one cycle after & interrupt is cleared
+                    clk.next();
                     $assert(top.header_fifo.o_count == 1);
-                    $assert(o_header == 'b0010000101100010);
-                } else {
-                    $assert(false);
+                    $assert(o_header == expected_headers[i]);
+                    $assert(!o_header_detect);
                 }
-                $assert(!o_header_detect);
-            }
 
-            if o_pdu_detect {
-                pdu_detect_count += 1;
-                i_pdu_pending    =  1;
+                if o_pdu_detect {
+                    pdu_detect_count += 1;
+                    i_pdu_pending    =  1;
 
-                // Ensure data is ready once cycle after & interrupt is cleared
-                clk.next();
-                if pdu_detect_count == 1 {
+                    // Ensure data is ready once cycle after & interrupt is cleared
+                    clk.next();
                     $assert(top.metadata_fifo.o_count == 1);
-                    $assert(top.pdu_fifo.o_count == 33);
+                    $assert(top.pdu_fifo.o_count == expected_pdu_lens[i]);
                     $assert(o_ch_idx == 39);
                     $assert(o_aa == 32'h8E89BED6);
                     $assert(o_valid);
-                    $assert(o_pdu_len == 33);
+                    $assert(o_pdu_len == expected_pdu_lens[i]);
                     // TODO: Check payload
-                } else {
-                    $assert(false);
+                    $assert(!o_pdu_detect);
+
+                    break;
                 }
-                $assert(!o_pdu_detect);
             }
+
+            // Ensure there was a detected packet
+            $assert(header_detect_count == i + 1);
+            $assert(pdu_detect_count == i + 1);
+
+            // Trigger FIFO pop
+            i_header_pending = 0;
+            i_pdu_pending    = 0;
+
+            // Since there is only one packet, it shouldn't trigger interrupt
+            clk.next();
+            $assert(!o_header_detect);
+            $assert(!o_pdu_detect);
+
+            // Check FIFO state
+            clk.next();
+            $assert(top.header_fifo.o_count == 0);
+            $assert(top.metadata_fifo.o_count == 0);
+            $assert(top.pdu_fifo.o_count == 0);
         }
-
-        // Trigger FIFO pop
-        i_header_pending = 0;
-        i_pdu_pending    = 0;
-
-        // Since there is only one packet, it shouldn't trigger interrupt
-        clk.next();
-        $assert(!o_header_detect);
-        $assert(!o_pdu_detect);
-
-        // Check FIFO state
-        clk.next();
-        $assert(top.header_fifo.o_count == 0);
-        $assert(top.metadata_fifo.o_count == 0);
-        $assert(top.pdu_fifo.o_count == 0);
     }
 }
