@@ -137,7 +137,7 @@ module Top #(
 
     /* DATA INTERFACE SECTION */
 
-    // 1. TIMESTAMP
+    // TIMESTAMP
     var timestamp: logic<64>;
 
     inst timer: Timestamp (
@@ -147,25 +147,28 @@ module Top #(
         i_clk_en              ,
     );
 
-    // 2. HEADER
-    var header_fifo_push: logic                         ;
-    var header_fifo_in  : logic<PDUHeaderLen>           ;
-    var header_head_ptr : logic<$clog2(MaxReceiveCount)>;
-    var header_fifo_head: logic<PDUHeaderLen>           ;
+    var fifo_pop: logic; // set in *INTERRUPT & FIFO POP LOGIC*
+
+    // HEADER FIFO
+    var header_fifo_push : logic                         ;
+    var header_fifo_in   : logic<PDUHeaderLen>           ;
+    var header_head_ptr  : logic<$clog2(MaxReceiveCount)>;
+    var header_fifo_head : logic<PDUHeaderLen>           ;
+    var receive_buf_count: logic<$clog2(MaxReceiveCount)>;
 
     inst header_fifo: FifoSymmetric #(
         Width: PDUHeaderLen   ,
         Depth: MaxReceiveCount,
     ) (
-        i_data    : header_fifo_in  ,
-        i_push    : header_fifo_push,
-        i_pop     : 0               ,
-        i_rd_ptr  : header_head_ptr ,
-        o_head_ptr: header_head_ptr ,
-        o_rd_data : header_fifo_head,
-        o_count   : _               ,
-        i_clk                       ,
-        i_rst                       ,
+        i_data    : header_fifo_in   ,
+        i_push    : header_fifo_push ,
+        i_pop     : fifo_pop         ,
+        i_rd_ptr  : header_head_ptr  ,
+        o_head_ptr: header_head_ptr  ,
+        o_rd_data : header_fifo_head ,
+        o_count   : receive_buf_count,
+        i_clk                        ,
+        i_rst                        ,
     );
 
     var header_found_prev: logic;
@@ -189,7 +192,7 @@ module Top #(
 
     assign o_header = header_fifo_head;
 
-    // 3. METADATA
+    // METADATA FIFO
     var pdu_len: logic<$clog2(PDUMaxLen / 8)>; // set in *PDU Payload* section
 
     const MetadataWidth    : u32                            = $clog2(PDUMaxLen / 8) + 64 + 6 + 32 + 1;
@@ -207,7 +210,7 @@ module Top #(
     ) (
         i_data    : metadata_in      ,
         i_push    : push_metadata    ,
-        i_pop     : 0                ,
+        i_pop     : fifo_pop         ,
         i_rd_ptr  : metadata_head_ptr,
         o_rd_data : metadata_head    ,
         o_head_ptr: metadata_head_ptr,
@@ -239,7 +242,7 @@ module Top #(
         }
     }
 
-    // 4. PDU Payload
+    // PDU PAYLOAD FIFO
     var pdu_fifo_push: logic   ;
     var pdu_fifo_in  : logic<8>;
 
@@ -260,6 +263,8 @@ module Top #(
 
     var pdu_bytes_en_prev: logic;
 
+    let do_push: logic = pdu_bytes_en && !pdu_bytes_en_prev;
+
     always_ff {
         if_reset {
             pdu_bytes_en_prev = 0;
@@ -269,7 +274,7 @@ module Top #(
         } else {
             pdu_bytes_en_prev = pdu_bytes_en;
 
-            if pdu_bytes_en && !pdu_bytes_en_prev {
+            if do_push {
                 pdu_fifo_push = 1;
                 pdu_fifo_in   = pdu_bytes;
             } else {
@@ -277,7 +282,7 @@ module Top #(
             }
 
             if processing_frame {
-                if pdu_bytes_en && !pdu_bytes_en_prev {
+                if do_push {
                     pdu_len += 1;
                 }
             } else {
@@ -286,6 +291,42 @@ module Top #(
         }
     }
 
+    // INTERRUPT & FIFO POP LOGIC
+    let pending    : logic = i_header_pending || i_pdu_pending;
+    var was_pending: logic;
+
+    let do_pop: logic = !pending && was_pending;
+
+    always_ff {
+        if_reset {
+            was_pending     = 0;
+            fifo_pop        = 0;
+            o_header_detect = 0;
+            o_pdu_detect    = 0;
+        } else {
+            was_pending = pending;
+
+            if do_pop {
+                fifo_pop = 1;
+            } else {
+                fifo_pop = 0;
+            }
+
+            // TODO: Check if pulse timing is accurate
+
+            if header_fifo_push || (do_pop && receive_buf_count >: 1) {
+                o_header_detect = 1;
+            } else {
+                o_header_detect = 0;
+            }
+
+            if push_metadata || (do_pop && receive_buf_count >: 1) {
+                o_pdu_detect = 1;
+            } else {
+                o_pdu_detect = 0;
+            }
+        }
+    }
 }
 
 module FifoSymmetric #(
@@ -362,11 +403,16 @@ module top_test {
         rst           ,
     );
 
-    var o_header : logic<16>         ;
-    var o_ch_idx : logic<6>          ;
-    var o_aa     : logic<32>         ;
-    var o_valid  : logic             ;
-    var o_pdu_len: logic<$clog2(256)>;
+    var o_header       : logic<16>         ;
+    var o_ch_idx       : logic<6>          ;
+    var o_aa           : logic<32>         ;
+    var o_valid        : logic             ;
+    var o_pdu_len      : logic<$clog2(256)>;
+    var o_header_detect: logic             ;
+    var o_pdu_detect   : logic             ;
+
+    var i_header_pending: logic;
+    var i_pdu_pending   : logic;
 
     inst top: Top (
         i_inphase       : o_inphase   ,
@@ -380,10 +426,10 @@ module top_test {
         o_aa                          ,
         o_valid                       ,
         o_pdu_len                     ,
-        o_header_detect : _           ,
-        o_pdu_detect    : _           ,
-        i_header_pending: 0           ,
-        i_pdu_pending   : 0           ,
+        o_header_detect               ,
+        o_pdu_detect                  ,
+        i_header_pending              ,
+        i_pdu_pending                 ,
         i_buf_read_ptr  : 0           ,
         o_buf_read_data : _           ,
         o_buf_head_ptr  : _           ,
@@ -392,19 +438,68 @@ module top_test {
         i_clk_en        : 1           ,
     );
 
+    var header_detect_count: logic<3>;
+    var pdu_detect_count   : logic<3>;
+
     initial {
+        header_detect_count = 0;
+        pdu_detect_count    = 0;
+        i_header_pending    = 0;
+        i_pdu_pending       = 0;
+
         rst.assert();
         for _ in 0..(1000 * 4 * 5) {
             clk.next();
-            if o_valid {
-                break;
+
+            if o_header_detect {
+                header_detect_count += 1;
+                i_header_pending    =  1;
+
+                // Ensure header is valid one cycle after & interrupt is cleared
+                clk.next();
+                $assert(top.header_fifo.o_count == header_detect_count);
+                if header_detect_count == 1 {
+                    $assert(o_header == 'b0010000101100010);
+                } else {
+                    $assert(false);
+                }
+                $assert(!o_header_detect);
+            }
+
+            if o_pdu_detect {
+                pdu_detect_count += 1;
+                i_pdu_pending    =  1;
+
+                // Ensure data is ready once cycle after & interrupt is cleared
+                clk.next();
+                $assert(top.metadata_fifo.o_count == pdu_detect_count);
+                if pdu_detect_count == 1 {
+                    $assert(top.pdu_fifo.o_count == 33);
+                    $assert(o_ch_idx == 39);
+                    $assert(o_aa == 32'h8E89BED6);
+                    $assert(o_valid);
+                    $assert(o_pdu_len == 33);
+                    // TODO: Check payload
+                } else {
+                    $assert(false);
+                }
+                $assert(!o_pdu_detect);
             }
         }
 
-        $assert(o_header == 'b0010000101100010);
-        $assert(o_ch_idx == 39);
-        $assert(o_aa == 32'h8E89BED6);
-        $assert(o_valid);
-        $assert(o_pdu_len == 33);
+        // Trigger FIFO pop
+        i_header_pending = 0;
+        i_pdu_pending    = 0;
+
+        // Since there is only one packet, it shouldn't trigger interrupt
+        clk.next();
+        $assert(!o_header_detect);
+        $assert(!o_pdu_detect);
+
+        // Check FIFO state
+        clk.next();
+        $assert(top.header_fifo.o_count == 0);
+        $assert(top.metadata_fifo.o_count == 0);
+        // TODO: Check payload FIFO count
     }
 }
