@@ -1,32 +1,32 @@
 module Top #(
     param Width          : u32 = 32                             ,
     param PDUHeaderLen   : u32 = 16                             ,
-    param PDUMaxLen      : u32 = 256 * 8                        ,
+    param PDUMaxLen      : u32 = 255 * 8                        ,
     param CRCLen         : u32 = 24                             ,
     param MaxReceiveCount: u32 = 4                              ,
     param BufferDepth    : u32 = MaxReceiveCount * PDUMaxLen / 8,
 ) (
-    i_inphase       : input  signed logic<Width>                ,
-    i_quadrature    : input  signed logic<Width>                ,
-    i_aa            : input  logic       <32>                   ,
-    i_ch_idx        : input  logic       <6>                    ,
-    i_abort         : input  logic                              ,
-    o_header        : output logic       <PDUHeaderLen>         ,
-    o_timestamp     : output logic       <64>                   ,
-    o_aa            : output logic       <32>                   ,
-    o_ch_idx        : output logic       <6>                    ,
-    o_valid         : output logic                              ,
-    o_pdu_len       : output logic       <$clog2(PDUMaxLen / 8)>,
-    o_header_detect : output logic                              ,
-    o_pdu_detect    : output logic                              ,
-    i_header_pending: input  logic                              ,
-    i_pdu_pending   : input  logic                              ,
-    i_buf_read_ptr  : input  logic                              ,
-    o_buf_read_data : output logic       <8>                    ,
-    o_buf_head_ptr  : output logic       <$clog2(BufferDepth)>  ,
-    i_clk           : input  clock                              ,
-    i_rst           : input  reset                              ,
-    i_clk_en        : input  logic                              ,
+    i_inphase       : input  signed logic<Width>                    ,
+    i_quadrature    : input  signed logic<Width>                    ,
+    i_aa            : input  logic       <32>                       ,
+    i_ch_idx        : input  logic       <6>                        ,
+    i_abort         : input  logic                                  ,
+    o_header        : output logic       <PDUHeaderLen>             ,
+    o_timestamp     : output logic       <64>                       ,
+    o_aa            : output logic       <32>                       ,
+    o_ch_idx        : output logic       <6>                        ,
+    o_valid         : output logic                                  ,
+    o_pdu_len       : output logic       <$clog2(PDUMaxLen / 8 + 1)>,
+    o_header_detect : output logic                                  ,
+    o_pdu_detect    : output logic                                  ,
+    i_header_pending: input  logic                                  ,
+    i_pdu_pending   : input  logic                                  ,
+    i_buf_read_ptr  : input  logic                                  ,
+    o_buf_read_data : output logic       <8>                        ,
+    o_buf_head_ptr  : output logic       <$clog2(BufferDepth)>      ,
+    i_clk           : input  clock                                  ,
+    i_rst           : input  reset                                  ,
+    i_clk_en        : input  logic                                  ,
 ) {
     /* RECEIVER PIPELINE */
 
@@ -193,9 +193,9 @@ module Top #(
     assign o_header = header_fifo_head;
 
     // METADATA FIFO
-    var pdu_len: logic<$clog2(PDUMaxLen / 8)>; // set in *PDU Payload* section
+    var pdu_len: logic<$clog2(PDUMaxLen / 8 + 1)>; // set in *PDU Payload* section
 
-    const MetadataWidth    : u32                            = $clog2(PDUMaxLen / 8) + 64 + 6 + 32 + 1;
+    const MetadataWidth    : u32                            = $clog2(PDUMaxLen / 8 + 1) + 64 + 6 + 32 + 1;
     var   push_metadata    : logic                         ;
     var   metadata_head_ptr: logic<$clog2(MaxReceiveCount)>;
     var   metadata_in      : logic<MetadataWidth>          ;
@@ -243,9 +243,9 @@ module Top #(
     }
 
     // PDU PAYLOAD FIFO
-    var pdu_fifo_pop : logic<$clog2(PDUMaxLen)>;
-    var pdu_fifo_push: logic                   ;
-    var pdu_fifo_in  : logic<8>                ;
+    var pdu_fifo_pop : logic<$clog2(BufferDepth + 1)>;
+    var pdu_fifo_push: logic                         ;
+    var pdu_fifo_in  : logic<8>                      ;
 
     inst pdu_fifo: FifoSymmetric #(
         Width: 8          ,
@@ -583,9 +583,9 @@ module top_test_buffered {
         i_clk_en        : 1           ,
     );
 
-    var header_detect_count: logic<3>              ;
-    var pdu_detect_count   : logic<3>              ;
-    var pdu_payload_count  : logic<$clog2(256 * 4)>;
+    var header_detect_count: logic<3>                  ;
+    var pdu_detect_count   : logic<3>                  ;
+    var pdu_payload_count  : logic<$clog2(255 * 4 + 1)>;
 
     initial {
         header_detect_count = 0;
