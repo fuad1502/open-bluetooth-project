@@ -91,7 +91,7 @@ module Top #(
     var detected_bit   : logic;
     var detected_sample: logic;
 
-    inst bit_detector: BitDetector  (
+    inst bit_detector: BitDetector (
         i_demod : delayed_demod            ,
         i_cfo   : cfo                      ,
         o_bit   : detected_bit             ,
