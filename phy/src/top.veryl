@@ -243,8 +243,9 @@ module Top #(
     }
 
     // PDU PAYLOAD FIFO
-    var pdu_fifo_push: logic   ;
-    var pdu_fifo_in  : logic<8>;
+    var pdu_fifo_pop : logic<$clog2(PDUMaxLen)>;
+    var pdu_fifo_push: logic                   ;
+    var pdu_fifo_in  : logic<8>                ;
 
     inst pdu_fifo: FifoSymmetric #(
         Width: 8          ,
@@ -252,7 +253,7 @@ module Top #(
     ) (
         i_data    : pdu_fifo_in    ,
         i_push    : pdu_fifo_push  ,
-        i_pop     : 0              ,
+        i_pop     : pdu_fifo_pop   ,
         i_rd_ptr  : i_buf_read_ptr ,
         o_head_ptr: o_buf_head_ptr ,
         o_rd_data : o_buf_read_data,
@@ -301,15 +302,18 @@ module Top #(
         if_reset {
             was_pending     = 0;
             fifo_pop        = 0;
+            pdu_fifo_pop    = 0;
             o_header_detect = 0;
             o_pdu_detect    = 0;
         } else {
             was_pending = pending;
 
             if do_pop {
-                fifo_pop = 1;
+                fifo_pop     = 1;
+                pdu_fifo_pop = o_pdu_len;
             } else {
-                fifo_pop = 0;
+                fifo_pop     = 0;
+                pdu_fifo_pop = 0;
             }
 
             // TODO: Check if pulse timing is accurate
@@ -330,12 +334,12 @@ module Top #(
 }
 
 module FifoSymmetric #(
-    param Width: u32 = 128,
-    param Depth: u32 = 8  ,
+    param Width: u32 = 8,
+    param Depth: u32 = 8,
 ) (
     i_data    : input  logic<Width>            ,
     i_push    : input  logic                   ,
-    i_pop     : input  logic                   ,
+    i_pop     : input  logic<$clog2(Depth + 1)>,
     i_rd_ptr  : input  logic<$clog2(Depth)>    ,
     o_head_ptr: output logic<$clog2(Depth)>    ,
     o_rd_data : output logic<Width>            ,
@@ -343,16 +347,22 @@ module FifoSymmetric #(
     i_clk     : input  clock                   ,
     i_rst     : input  reset                   ,
 ) {
-    var buffer  : logic<Width>             [Depth];
-    var tail_ptr: logic<$clog2(Depth)>            ;
-    var head_ptr: logic<$clog2(Depth)>            ;
-    var count   : logic<$clog2(Depth + 1)>        ;
+    const AddrWidth : u32 = $clog2(Depth);
+    const CountWidth: u32 = $clog2(Depth + 1);
+    const SumWidth  : u32 = $clog2(2 * Depth + 1);
 
-    let empty   : logic                = count == 0;
-    let full    : logic                = count == Depth as ($clog2(Depth + 1));
-    let last_ptr: logic<$clog2(Depth)> = (Depth - 1) as ($clog2(Depth));
-    let do_push : logic                = i_push && (!full || i_pop);
-    let do_pop  : logic                = i_pop && !empty;
+    var buffer  : logic<Width>      [Depth];
+    var tail_ptr: logic<AddrWidth>         ;
+    var head_ptr: logic<AddrWidth>         ;
+    var count   : logic<CountWidth>        ;
+
+    let full   : logic = count == Depth as CountWidth;
+    let do_pop : logic = (i_pop >: 0) && ((i_pop <= count) || ((i_pop - 1 <= count) && i_push));
+    let do_push: logic = i_push && (!full || do_pop);
+
+    let next_tail_ptr: logic<SumWidth> = tail_ptr as SumWidth + 1;
+    let next_head_ptr: logic<SumWidth> = head_ptr as SumWidth + i_pop as SumWidth;
+    let next_count   : logic<SumWidth> = count as SumWidth + (if do_push ? 1 : 0) - (if do_pop ? i_pop : 0);
 
     always_ff {
         if_reset {
@@ -365,17 +375,22 @@ module FifoSymmetric #(
         } else {
             if do_push {
                 buffer[tail_ptr] = i_data;
-                tail_ptr         = if tail_ptr == last_ptr ? 0 : tail_ptr + 1;
+                tail_ptr         = (if next_tail_ptr >= (Depth as SumWidth) ?
+                    next_tail_ptr - (Depth - SumWidth)
+                :
+                    next_tail_ptr
+                ) as AddrWidth;
             }
+
             if do_pop {
-                buffer[head_ptr] = 0;
-                head_ptr         = if head_ptr == last_ptr ? 0 : head_ptr + 1;
+                head_ptr = (if next_head_ptr >= (Depth as SumWidth) ?
+                    next_head_ptr - (Depth - SumWidth)
+                :
+                    next_head_ptr
+                ) as AddrWidth;
             }
-            case {do_push, do_pop} {
-                2'b10  : count += 1;
-                2'b01  : count -= 1;
-                default: {}
-            }
+
+            count     = next_count as CountWidth;
             o_rd_data = buffer[i_rd_ptr];
         }
     }
@@ -457,8 +472,8 @@ module top_test {
 
                 // Ensure header is valid one cycle after & interrupt is cleared
                 clk.next();
-                $assert(top.header_fifo.o_count == header_detect_count);
                 if header_detect_count == 1 {
+                    $assert(top.header_fifo.o_count == 1);
                     $assert(o_header == 'b0010000101100010);
                 } else {
                     $assert(false);
@@ -472,8 +487,8 @@ module top_test {
 
                 // Ensure data is ready once cycle after & interrupt is cleared
                 clk.next();
-                $assert(top.metadata_fifo.o_count == pdu_detect_count);
                 if pdu_detect_count == 1 {
+                    $assert(top.metadata_fifo.o_count == 1);
                     $assert(top.pdu_fifo.o_count == 33);
                     $assert(o_ch_idx == 39);
                     $assert(o_aa == 32'h8E89BED6);
@@ -500,6 +515,6 @@ module top_test {
         clk.next();
         $assert(top.header_fifo.o_count == 0);
         $assert(top.metadata_fifo.o_count == 0);
-        // TODO: Check payload FIFO count
+        $assert(top.pdu_fifo.o_count == 0);
     }
 }
