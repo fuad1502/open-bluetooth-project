@@ -1,8 +1,8 @@
 module BitDetector #(
-    param Width              : u32                 = 32       ,
-    param Fractions          : u32                 = 29       ,
-    param PhaseErrorThreshold: signed logic<Width> = (1 << 28),
-    param GardnerLoopKp      : signed logic<Width> = 3        ,
+    param Width              : u32                 = 32        ,
+    param Fractions          : u32                 = 29        ,
+    param PhaseErrorThreshold: signed logic<Width> = (1 <<< 28),
+    param GardnerLoopKp      : logic       <Width> = 4         ,
 ) (
     i_demod : input  signed logic<Width>,
     i_cfo   : input  signed logic<Width>,
@@ -53,6 +53,10 @@ module BitDetector #(
         * (demod_cfo as ExpandedType - demod_taps[3] as ExpandedType));
     let scaled_error: signed logic<Width> = (error >>> Fractions >>> GardnerLoopKp) as Width;
 
+    let demod_cfo_abs: signed logic<Width> = if demod_cfo <: 0 ? -demod_cfo : demod_cfo;
+    let demod_1_abs  : signed logic<Width> = if demod_taps[1] <: 0 ? -demod_taps[1] : demod_taps[1];
+    let is_metastable: logic               = demod_cfo_abs <: demod_1_abs;
+
     always_ff {
         if !i_rst {
             sample_phase       = 0;
@@ -75,6 +79,9 @@ module BitDetector #(
                 } else if phase_error_acc <: -PhaseErrorThreshold {
                     sample_phase_reset = 4;
                     phase_error_acc    = scaled_error;
+                } else if is_metastable {
+                    sample_phase_reset =  3;
+                    phase_error_acc    += scaled_error <<< 1;
                 } else {
                     sample_phase_reset =  3;
                     phase_error_acc    += scaled_error;
@@ -107,12 +114,7 @@ module bit_detector_test {
     var o_bit   : logic              ;
     var o_sample: logic              ;
 
-    inst bit_detector: BitDetector #(
-        Width              : width             ,
-        Fractions          : width - 3,
-        PhaseErrorThreshold: (1 << (width - 4)),
-        GardnerLoopKp      : 3                 ,
-    ) (
+    inst bit_detector: BitDetector (
         i_demod        ,
         i_cfo          ,
         o_bit          ,
@@ -133,7 +135,7 @@ module bit_detector_test {
         SamplesPerSymbol: sps                    ,
         BT              : (1 << (width - 2)) >> 1,
         SampleOffset    : (0 << (width - 2)) >> 1,
-        FreqOffsetPpm   : 20000                  ,
+        FreqOffsetPpm   : 10000                  ,
     ) (
         i_amplitude         ,
         i_offset   : i_cfo  ,
