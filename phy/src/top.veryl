@@ -150,11 +150,11 @@ module Top #(
     var fifo_pop: logic; // set in *INTERRUPT & FIFO POP LOGIC*
 
     // HEADER FIFO
-    var header_fifo_push : logic                         ;
-    var header_fifo_in   : logic<PDUHeaderLen>           ;
-    var header_head_ptr  : logic<$clog2(MaxReceiveCount)>;
-    var header_fifo_head : logic<PDUHeaderLen>           ;
-    var receive_buf_count: logic<$clog2(MaxReceiveCount)>;
+    var header_fifo_push : logic                             ;
+    var header_fifo_in   : logic<PDUHeaderLen>               ;
+    var header_head_ptr  : logic<$clog2(MaxReceiveCount)>    ;
+    var header_fifo_head : logic<PDUHeaderLen>               ;
+    var receive_buf_count: logic<$clog2(MaxReceiveCount + 1)>;
 
     inst header_fifo: FifoSymmetric #(
         Width: PDUHeaderLen   ,
@@ -399,8 +399,8 @@ module FifoSymmetric #(
     assign o_head_ptr = head_ptr;
 }
 
-#[test(top_test)]
-module top_test {
+#[test(top_test_not_buffered)]
+module top_test_not_buffered {
     inst clk: $tb::clock_gen;
     inst rst: $tb::reset_gen ( clk );
 
@@ -417,6 +417,136 @@ module top_test {
         clk           ,
         rst           ,
     );
+
+    const expected_headers : logic<16>          [4] = '{
+        16'b0001101001100000, 16'b0000110011000011, 16'b0000011001000100, 16'b0010000101100010
+    };
+    const expected_pdu_lens: logic<$clog2(256)> [4] = '{26, 12, 6, 33};
+
+    var o_header       : logic<16>         ;
+    var o_ch_idx       : logic<6>          ;
+    var o_aa           : logic<32>         ;
+    var o_valid        : logic             ;
+    var o_pdu_len      : logic<$clog2(256)>;
+    var o_header_detect: logic             ;
+    var o_pdu_detect   : logic             ;
+
+    var i_header_pending: logic;
+    var i_pdu_pending   : logic;
+
+    inst top: Top (
+        i_inphase       : o_inphase   ,
+        i_quadrature    : o_quadrature,
+        i_aa            : 32'h8E89BED6,
+        i_ch_idx        : 39          ,
+        i_abort         : 0           ,
+        o_header                      ,
+        o_timestamp     : _           ,
+        o_ch_idx                      ,
+        o_aa                          ,
+        o_valid                       ,
+        o_pdu_len                     ,
+        o_header_detect               ,
+        o_pdu_detect                  ,
+        i_header_pending              ,
+        i_pdu_pending                 ,
+        i_buf_read_ptr  : 0           ,
+        o_buf_read_data : _           ,
+        o_buf_head_ptr  : _           ,
+        i_clk           : clk         ,
+        i_rst           : rst         ,
+        i_clk_en        : 1           ,
+    );
+
+    var header_detect_count: logic<3>;
+    var pdu_detect_count   : logic<3>;
+
+    initial {
+        header_detect_count = 0;
+        pdu_detect_count    = 0;
+        i_header_pending    = 0;
+        i_pdu_pending       = 0;
+
+        rst.assert();
+        for i in 0..4 {
+            for _ in 0..(5000 * 4 * 5) {
+                clk.next();
+
+                if o_header_detect {
+                    header_detect_count += 1;
+                    i_header_pending    =  1;
+
+                    // Ensure header is valid one cycle after & interrupt is cleared
+                    clk.next();
+                    $assert(top.header_fifo.o_count == 1);
+                    $assert(o_header == expected_headers[i]);
+                    $assert(!o_header_detect);
+                }
+
+                if o_pdu_detect {
+                    pdu_detect_count += 1;
+                    i_pdu_pending    =  1;
+
+                    // Ensure data is ready one cycle after & interrupt is cleared
+                    clk.next();
+                    $assert(top.metadata_fifo.o_count == 1);
+                    $assert(top.pdu_fifo.o_count == expected_pdu_lens[i]);
+                    $assert(o_ch_idx == 39);
+                    $assert(o_aa == 32'h8E89BED6);
+                    $assert(o_valid);
+                    $assert(o_pdu_len == expected_pdu_lens[i]);
+                    // TODO: Check payload
+                    $assert(!o_pdu_detect);
+
+                    break;
+                }
+            }
+
+            // Ensure there was a detected packet
+            $assert(header_detect_count == i + 1);
+            $assert(pdu_detect_count == i + 1);
+
+            // Trigger FIFO pop
+            i_header_pending = 0;
+            i_pdu_pending    = 0;
+
+            // Since there is only one packet, it shouldn't trigger interrupt
+            clk.next();
+            $assert(!o_header_detect);
+            $assert(!o_pdu_detect);
+
+            // Check FIFO state
+            clk.next();
+            $assert(top.header_fifo.o_count == 0);
+            $assert(top.metadata_fifo.o_count == 0);
+            $assert(top.pdu_fifo.o_count == 0);
+        }
+    }
+}
+
+#[test(top_test_buffered)]
+module top_test_buffered {
+    inst clk: $tb::clock_gen;
+    inst rst: $tb::reset_gen ( clk );
+
+    var o_inphase   : signed logic<32>;
+    var o_quadrature: signed logic<32>;
+
+    inst quadrature_gen: $comp::quadrature_generator #(
+        Width    : 32                                        ,
+        Fractions: 30                                        ,
+        FilePath : "test_bench/data/iq_max2830_20msps_39.npy",
+    ) (
+        o_inphase     ,
+        o_quadrature  ,
+        clk           ,
+        rst           ,
+    );
+
+    const expected_headers : logic<16>          [4] = '{
+        16'b0001101001100000, 16'b0000110011000011, 16'b0000011001000100, 16'b0010000101100010
+    };
+    const expected_pdu_lens: logic<$clog2(256)> [4] = '{26, 12, 6, 33};
 
     var o_header       : logic<16>         ;
     var o_ch_idx       : logic<6>          ;
@@ -455,14 +585,12 @@ module top_test {
 
     var header_detect_count: logic<3>              ;
     var pdu_detect_count   : logic<3>              ;
-    let expected_headers   : logic<16>          [4] = '{
-        16'b0001101001100000, 16'b0000110011000011, 16'b0000011001000100, 16'b0010000101100010
-    };
-    let expected_pdu_lens  : logic<$clog2(256)> [4] = '{26, 12, 6, 33};
+    var pdu_payload_count  : logic<$clog2(256 * 4)>;
 
     initial {
         header_detect_count = 0;
         pdu_detect_count    = 0;
+        pdu_payload_count   = 0;
         i_header_pending    = 0;
         i_pdu_pending       = 0;
 
@@ -477,23 +605,24 @@ module top_test {
 
                     // Ensure header is valid one cycle after & interrupt is cleared
                     clk.next();
-                    $assert(top.header_fifo.o_count == 1);
-                    $assert(o_header == expected_headers[i]);
+                    $assert(top.header_fifo.o_count == header_detect_count);
+                    $assert(o_header == expected_headers[0]);
                     $assert(!o_header_detect);
                 }
 
                 if o_pdu_detect {
-                    pdu_detect_count += 1;
-                    i_pdu_pending    =  1;
+                    pdu_detect_count  += 1;
+                    i_pdu_pending     =  1;
+                    pdu_payload_count += expected_pdu_lens[i];
 
-                    // Ensure data is ready once cycle after & interrupt is cleared
+                    // Ensure data is ready one cycle after & interrupt is cleared
                     clk.next();
-                    $assert(top.metadata_fifo.o_count == 1);
-                    $assert(top.pdu_fifo.o_count == expected_pdu_lens[i]);
+                    $assert(top.metadata_fifo.o_count == pdu_detect_count);
+                    $assert(top.pdu_fifo.o_count == pdu_payload_count);
                     $assert(o_ch_idx == 39);
                     $assert(o_aa == 32'h8E89BED6);
                     $assert(o_valid);
-                    $assert(o_pdu_len == expected_pdu_lens[i]);
+                    $assert(o_pdu_len == expected_pdu_lens[0]);
                     // TODO: Check payload
                     $assert(!o_pdu_detect);
 
@@ -504,21 +633,46 @@ module top_test {
             // Ensure there was a detected packet
             $assert(header_detect_count == i + 1);
             $assert(pdu_detect_count == i + 1);
+        }
 
+        for i in 0..4 {
             // Trigger FIFO pop
             i_header_pending = 0;
             i_pdu_pending    = 0;
-
-            // Since there is only one packet, it shouldn't trigger interrupt
             clk.next();
-            $assert(!o_header_detect);
-            $assert(!o_pdu_detect);
+
+            if i != 3 {
+                // Since there are buffered packets, it should trigger interrupt
+                $assert(o_header_detect);
+                $assert(o_pdu_detect);
+                i_header_pending = 1;
+                i_pdu_pending    = 1;
+            } else {
+                $assert(!o_header_detect);
+                $assert(!o_pdu_detect);
+            }
 
             // Check FIFO state
             clk.next();
-            $assert(top.header_fifo.o_count == 0);
-            $assert(top.metadata_fifo.o_count == 0);
-            $assert(top.pdu_fifo.o_count == 0);
+            pdu_payload_count   -= expected_pdu_lens[i];
+            header_detect_count -= 1;
+            pdu_detect_count    -= 1;
+            $assert(top.header_fifo.o_count == header_detect_count);
+            $assert(top.metadata_fifo.o_count == pdu_detect_count);
+            $assert(top.pdu_fifo.o_count == pdu_payload_count);
+            $assert(!o_header_detect);
+            $assert(!o_pdu_detect);
+
+            // Check header & metadata
+            // TODO: Check payload
+            if i != 3 {
+                clk.next();
+                $assert(o_header == expected_headers[i + 1]);
+                $assert(o_ch_idx == 39);
+                $assert(o_aa == 32'h8E89BED6);
+                $assert(o_valid);
+                $assert(o_pdu_len == expected_pdu_lens[i + 1]);
+            }
         }
     }
 }
