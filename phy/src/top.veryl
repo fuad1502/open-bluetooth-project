@@ -6,25 +6,27 @@ module Top #(
     param MaxReceiveCount: u32 = 4                              ,
     param BufferDepth    : u32 = MaxReceiveCount * PDUMaxLen / 8,
 ) (
-    i_inphase       : input  signed logic<Width>              ,
-    i_quadrature    : input  signed logic<Width>              ,
-    i_aa            : input  logic       <32>                 ,
-    i_ch_idx        : input  logic       <6>                  ,
-    i_abort         : input  logic                            ,
-    o_timestamp     : output logic       <64>                 ,
-    o_aa            : output logic       <32>                 ,
-    o_ch_idx        : output logic       <6>                  ,
-    o_valid         : output logic                            ,
-    o_header_detect : output logic                            ,
-    o_pdu_detect    : output logic                            ,
-    i_header_pending: input  logic                            ,
-    i_pdu_pending   : input  logic                            ,
-    i_buf_read_ptr  : input  logic                            ,
-    o_buf_read_data : output logic       <64>                 ,
-    o_buf_head_ptr  : output logic       <$clog2(BufferDepth)>,
-    i_clk           : input  clock                            ,
-    i_rst           : input  reset                            ,
-    i_clk_en        : input  logic                            ,
+    i_inphase       : input  signed logic<Width>                ,
+    i_quadrature    : input  signed logic<Width>                ,
+    i_aa            : input  logic       <32>                   ,
+    i_ch_idx        : input  logic       <6>                    ,
+    i_abort         : input  logic                              ,
+    o_header        : output logic       <PDUHeaderLen>         ,
+    o_timestamp     : output logic       <64>                   ,
+    o_aa            : output logic       <32>                   ,
+    o_ch_idx        : output logic       <6>                    ,
+    o_valid         : output logic                              ,
+    o_pdu_len       : output logic       <$clog2(PDUMaxLen / 8)>,
+    o_header_detect : output logic                              ,
+    o_pdu_detect    : output logic                              ,
+    i_header_pending: input  logic                              ,
+    i_pdu_pending   : input  logic                              ,
+    i_buf_read_ptr  : input  logic                              ,
+    o_buf_read_data : output logic       <8>                    ,
+    o_buf_head_ptr  : output logic       <$clog2(BufferDepth)>  ,
+    i_clk           : input  clock                              ,
+    i_rst           : input  reset                              ,
+    i_clk_en        : input  logic                              ,
 ) {
     /* RECEIVER PIPELINE */
 
@@ -109,10 +111,12 @@ module Top #(
     var latched_ch_idx   : logic<6> ;
     var latched_aa       : logic<32>;
 
-    var valid       : logic   ;
-    var done        : logic   ;
-    var pdu_bytes   : logic<8>;
-    var pdu_bytes_en: logic   ;
+    var valid       : logic              ;
+    var done        : logic              ;
+    var header_found: logic              ;
+    var header      : logic<PDUHeaderLen>;
+    var pdu_bytes   : logic<8>           ;
+    var pdu_bytes_en: logic              ;
 
     inst bit_processing: BitProcessing (
         i_bit         : detected_bit             ,
@@ -120,7 +124,8 @@ module Top #(
         i_aa          : latched_aa               ,
         i_ch_idx      : latched_ch_idx           ,
         o_pdu         : _                        ,
-        o_header      : _                        ,
+        o_header      : header                   ,
+        o_found_header: header_found             ,
         o_valid       : valid                    ,
         o_done        : done                     ,
         o_pdu_bytes   : pdu_bytes                ,
@@ -132,6 +137,7 @@ module Top #(
 
     /* DATA INTERFACE SECTION */
 
+    // 1. TIMESTAMP
     var timestamp: logic<64>;
 
     inst timer: Timestamp (
@@ -141,14 +147,59 @@ module Top #(
         i_clk_en              ,
     );
 
-    const MetadataWidth    : u32                            = 64 + 6 + 32 + 1;
+    // 2. HEADER
+    var header_fifo_push: logic                         ;
+    var header_fifo_in  : logic<PDUHeaderLen>           ;
+    var header_head_ptr : logic<$clog2(MaxReceiveCount)>;
+    var header_fifo_head: logic<PDUHeaderLen>           ;
+
+    inst header_fifo: FifoSymmetric #(
+        Width: PDUHeaderLen   ,
+        Depth: MaxReceiveCount,
+    ) (
+        i_data    : header_fifo_in  ,
+        i_push    : header_fifo_push,
+        i_pop     : 0               ,
+        i_rd_ptr  : header_head_ptr ,
+        o_head_ptr: header_head_ptr ,
+        o_rd_data : header_fifo_head,
+        o_count   : _               ,
+        i_clk                       ,
+        i_rst                       ,
+    );
+
+    var header_found_prev: logic;
+
+    always_ff {
+        if_reset {
+            header_found_prev = 0;
+            header_fifo_push  = 0;
+            header_fifo_in    = 0;
+        } else {
+            header_found_prev = header_found;
+
+            if header_found && !header_found_prev {
+                header_fifo_push = 1;
+                header_fifo_in   = header;
+            } else {
+                header_fifo_push = 0;
+            }
+        }
+    }
+
+    assign o_header = header_fifo_head;
+
+    // 3. METADATA
+    var pdu_len: logic<$clog2(PDUMaxLen / 8)>; // set in *PDU Payload* section
+
+    const MetadataWidth    : u32                            = $clog2(PDUMaxLen / 8) + 64 + 6 + 32 + 1;
     var   push_metadata    : logic                         ;
     var   metadata_head_ptr: logic<$clog2(MaxReceiveCount)>;
     var   metadata_in      : logic<MetadataWidth>          ;
     var   metadata_head    : logic<MetadataWidth>          ;
 
-    assign metadata_in = {latched_timestamp, latched_ch_idx, latched_aa, valid};
-    assign {o_timestamp, o_ch_idx, o_aa, o_valid} = metadata_head;
+    assign metadata_in = {latched_timestamp, latched_ch_idx, latched_aa, valid, pdu_len};
+    assign {o_timestamp, o_ch_idx, o_aa, o_valid, o_pdu_len} = metadata_head;
 
     inst metadata_fifo: FifoSymmetric #(
         Width: MetadataWidth  ,
@@ -187,6 +238,54 @@ module Top #(
             }
         }
     }
+
+    // 4. PDU Payload
+    var pdu_fifo_push: logic   ;
+    var pdu_fifo_in  : logic<8>;
+
+    inst pdu_fifo: FifoSymmetric #(
+        Width: 8          ,
+        Depth: BufferDepth,
+    ) (
+        i_data    : pdu_fifo_in    ,
+        i_push    : pdu_fifo_push  ,
+        i_pop     : 0              ,
+        i_rd_ptr  : i_buf_read_ptr ,
+        o_head_ptr: o_buf_head_ptr ,
+        o_rd_data : o_buf_read_data,
+        o_count   : _              ,
+        i_clk                      ,
+        i_rst                      ,
+    );
+
+    var pdu_bytes_en_prev: logic;
+
+    always_ff {
+        if_reset {
+            pdu_bytes_en_prev = 0;
+            pdu_fifo_push     = 0;
+            pdu_fifo_in       = 0;
+            pdu_len           = 0;
+        } else {
+            pdu_bytes_en_prev = pdu_bytes_en;
+
+            if pdu_bytes_en && !pdu_bytes_en_prev {
+                pdu_fifo_push = 1;
+                pdu_fifo_in   = pdu_bytes;
+            } else {
+                pdu_fifo_push = 0;
+            }
+
+            if processing_frame {
+                if pdu_bytes_en && !pdu_bytes_en_prev {
+                    pdu_len += 1;
+                }
+            } else {
+                pdu_len = 0;
+            }
+        }
+    }
+
 }
 
 module FifoSymmetric #(
@@ -228,7 +327,8 @@ module FifoSymmetric #(
                 tail_ptr         = if tail_ptr == last_ptr ? 0 : tail_ptr + 1;
             }
             if do_pop {
-                head_ptr = if head_ptr == last_ptr ? 0 : head_ptr + 1;
+                buffer[head_ptr] = 0;
+                head_ptr         = if head_ptr == last_ptr ? 0 : head_ptr + 1;
             }
             case {do_push, do_pop} {
                 2'b10  : count += 1;
@@ -254,7 +354,7 @@ module top_test {
     inst quadrature_gen: $comp::quadrature_generator #(
         Width    : 32                                          ,
         Fractions: 30                                          ,
-        FilePath : "test_bench/data/iq_max2830_20msps_39_0.npy",
+        FilePath : "test_bench/data/iq_max2830_20msps_39_3.npy",
     ) (
         o_inphase     ,
         o_quadrature  ,
@@ -262,9 +362,11 @@ module top_test {
         rst           ,
     );
 
-    var o_ch_idx: logic<6> ;
-    var o_aa    : logic<32>;
-    var o_valid : logic    ;
+    var o_header : logic<16>         ;
+    var o_ch_idx : logic<6>          ;
+    var o_aa     : logic<32>         ;
+    var o_valid  : logic             ;
+    var o_pdu_len: logic<$clog2(256)>;
 
     inst top: Top (
         i_inphase       : o_inphase   ,
@@ -272,10 +374,12 @@ module top_test {
         i_aa            : 32'h8E89BED6,
         i_ch_idx        : 39          ,
         i_abort         : 0           ,
+        o_header                      ,
         o_timestamp     : _           ,
         o_ch_idx                      ,
         o_aa                          ,
         o_valid                       ,
+        o_pdu_len                     ,
         o_header_detect : _           ,
         o_pdu_detect    : _           ,
         i_header_pending: 0           ,
@@ -290,14 +394,17 @@ module top_test {
 
     initial {
         rst.assert();
-        for _ in 0..((100 + 8 + 32 + 208 + 24) * 4 * 5) {
+        for _ in 0..(1000 * 4 * 5) {
             clk.next();
             if o_valid {
                 break;
             }
         }
+
+        $assert(o_header == 'b0010000101100010);
         $assert(o_ch_idx == 39);
         $assert(o_aa == 32'h8E89BED6);
         $assert(o_valid);
+        $assert(o_pdu_len == 33);
     }
 }
