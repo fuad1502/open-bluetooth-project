@@ -102,11 +102,11 @@ module CFOEstimator #(
     param ScaleFractions: u32                      = 15                  ,
     param Scale         : signed logic<ScaleWidth> = 16'b0000010101010101,
 ) (
-    i_demod : input  logic<Width>,
-    o_cfo   : output logic<Width>,
-    i_clk   : input  clock       ,
-    i_rst   : input  reset       ,
-    i_clk_en: input  logic       ,
+    i_demod : input  signed logic<Width>,
+    o_cfo   : output signed logic<Width>,
+    i_clk   : input  clock              ,
+    i_rst   : input  reset              ,
+    i_clk_en: input  logic              ,
 ) {
     inst moving_avg_filt: Averaging #(
         Width                 ,

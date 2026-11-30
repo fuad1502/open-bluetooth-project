@@ -58,7 +58,7 @@ module Averaging #(
     param Scale         : signed logic<ScaleWidth> = 1 ,
 ) (
     i_d     : input  signed logic<Width>,
-    o_d     : output logic       <Width>,
+    o_d     : output signed logic<Width>,
     i_clk   : input  clock              ,
     i_rst   : input  reset              ,
     i_clk_en: input  logic              ,
@@ -96,7 +96,7 @@ module Averaging #(
 
     let mult_d: MultiplierType = integrator_d as MultiplierType * Scale as MultiplierType;
 
-    assign o_d = (mult_d >> ScaleFractions) as Width;
+    assign o_d = (mult_d >>> ScaleFractions) as Width;
 }
 
 module Integrator #(
