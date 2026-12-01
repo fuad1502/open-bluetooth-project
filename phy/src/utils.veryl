@@ -26,7 +26,7 @@ module Delay #(
 }
 
 module Timestamp #(
-    param Period: u32 = 20000000,
+    param Period: u32 = 20,
 ) (
     o_timestamp: output logic<64>,
     i_clk      : input  clock    ,
