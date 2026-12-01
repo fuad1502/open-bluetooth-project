@@ -175,7 +175,7 @@ module Top #(
         } else {
             header_found_prev = header_found;
 
-            if header_found && !header_found_prev {
+            if header_found && !header_found_prev && processing_frame {
                 header_fifo_push = 1;
                 header_fifo_in   = header;
             } else {
@@ -226,15 +226,15 @@ module Top #(
             processing_frame  = 0;
             push_metadata     = 0;
         } else {
-            if aa_match && !processing_frame && packet_fits_in_buffer {
+            if processing_frame && (done || i_abort) {
+                processing_frame = 0;
+                push_metadata    = header_found;
+            } else if aa_match && !processing_frame && packet_fits_in_buffer && !i_abort {
                 latched_timestamp = timestamp;
                 latched_ch_idx    = i_ch_idx;
                 latched_aa        = i_aa;
                 processing_frame  = 1;
                 push_metadata     = 0;
-            } else if processing_frame && done {
-                processing_frame = 0;
-                push_metadata    = 1;
             } else {
                 push_metadata = 0;
             }
@@ -274,7 +274,7 @@ module Top #(
         } else {
             pdu_bytes_en_prev = pdu_bytes_en;
 
-            if do_push {
+            if processing_frame && do_push {
                 pdu_fifo_push = 1;
                 pdu_fifo_in   = pdu_bytes;
             } else {
@@ -629,5 +629,175 @@ module top_test_buffered {
                 $assert(o_pdu_len == expected_pdu_lens[i + 1]);
             }
         }
+    }
+}
+
+#[test(top_test_abort)]
+module top_test_abort {
+    inst clk: $tb::clock_gen;
+    inst rst: $tb::reset_gen ( clk );
+
+    var o_inphase   : signed logic<32>;
+    var o_quadrature: signed logic<32>;
+
+    inst quadrature_gen: $comp::quadrature_generator #(
+        Width    : 32                                        ,
+        Fractions: 30                                        ,
+        FilePath : "test_bench/data/iq_max2830_20msps_39.npy",
+    ) (
+        o_inphase     ,
+        o_quadrature  ,
+        clk           ,
+        rst           ,
+    );
+
+    var i_abort        : logic             ;
+    var o_header       : logic<16>         ;
+    var o_valid        : logic             ;
+    var o_pdu_len      : logic<$clog2(256)>;
+    var o_header_detect: logic             ;
+    var o_pdu_detect   : logic             ;
+
+    inst top: Top (
+        i_inphase      : o_inphase   ,
+        i_quadrature   : o_quadrature,
+        i_aa           : 32'h8E89BED6,
+        i_ch_idx       : 39          ,
+        i_abort                      ,
+        o_header                     ,
+        o_timestamp    : _           ,
+        o_ch_idx       : _           ,
+        o_aa           : _           ,
+        o_valid                      ,
+        o_pdu_len                    ,
+        o_header_detect              ,
+        o_pdu_detect                 ,
+        i_buf_read_ptr : 0           ,
+        o_buf_read_data: _           ,
+        o_buf_head_ptr : _           ,
+        i_buf_pop      : 0           ,
+        i_clk          : clk         ,
+        i_rst          : rst         ,
+        i_clk_en       : 1           ,
+    );
+
+    var header_detect_cycle: u32;
+
+    initial {
+        i_abort = 0;
+
+        /* 1. Abort after header received */
+        rst.assert();
+
+        for i in 0..(5000 * 4 * 5) {
+            clk.next();
+
+            if o_header_detect {
+                header_detect_cycle = i;
+                break;
+            }
+        }
+
+        // Abort after header detect
+        i_abort = 1;
+        clk.next();
+        i_abort = 0;
+        clk.next();
+
+        // Ensure packet is not valid
+        $assert(o_pdu_detect);
+        clk.next();
+        $assert(top.header_fifo.o_count == 1);
+        $assert(top.metadata_fifo.o_count == 1);
+        $assert(top.pdu_fifo.o_count == 0);
+        $assert(o_header == 16'b0001101001100000);
+        $assert(o_pdu_len == 0);
+        $assert(!o_valid);
+
+        clk.next();
+        $assert(!o_pdu_detect);
+
+        /* 2. Abort during receiving header */
+        rst.assert();
+
+        for _ in 0..header_detect_cycle - 4 * 5 {
+            clk.next();
+            $assert(!o_header_detect);
+        }
+
+        // Abort before header detect
+        $assert(!o_header_detect);
+        i_abort = 1;
+        clk.next();
+        $assert(!o_header_detect);
+        i_abort = 0;
+        clk.next();
+
+        // Ensure packet is not received
+        $assert(!o_header_detect);
+        $assert(!o_pdu_detect);
+        $assert(top.header_fifo.o_count == 0);
+        $assert(top.metadata_fifo.o_count == 0);
+        $assert(top.pdu_fifo.o_count == 0);
+
+        // Wait for next packet
+        for _ in 0..(5000 * 4 * 5) {
+            clk.next();
+
+            if o_header_detect {
+                break;
+            }
+        }
+
+        // Ensure packet received is the second one
+        clk.next();
+        $assert(top.header_fifo.o_count == 1);
+        $assert(top.metadata_fifo.o_count == 0);
+        $assert(top.pdu_fifo.o_count == 0);
+        $assert(o_header == 16'b0000110011000011);
+
+        /* 3. Abort during receiving payload */
+        for _ in 0..16 * 4 * 5 {
+            clk.next();
+            if top.pdu_fifo.o_count == 1 {
+                break;
+            }
+        }
+
+        // Abort after single byte payload received
+        i_abort = 1;
+        clk.next();
+        i_abort = 0;
+        clk.next();
+
+        // Ensure packet is not valid
+        $assert(o_pdu_detect);
+        clk.next();
+        $assert(top.header_fifo.o_count == 1);
+        $assert(top.metadata_fifo.o_count == 1);
+        $assert(top.pdu_fifo.o_count == 1);
+        $assert(o_pdu_len == 1);
+        $assert(!o_valid);
+
+        clk.next();
+        $assert(!o_pdu_detect);
+
+        // Wait for next packet
+        for _ in 0..(5000 * 4 * 5) {
+            clk.next();
+            $assert(!o_header_detect);
+            $assert(!o_pdu_detect);
+            if top.header_fifo.o_count == 2 {
+                break;
+            }
+        }
+
+        // Ensure PDU FIFO count stays the same
+        $assert(top.header_fifo.o_count == 2);
+        $assert(top.metadata_fifo.o_count == 1);
+        $assert(top.pdu_fifo.o_count == 1);
+        $assert(o_header == 16'b0000110011000011);
+        $assert(o_pdu_len == 1);
+        $assert(!o_valid);
     }
 }
