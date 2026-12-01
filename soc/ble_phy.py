@@ -20,36 +20,80 @@ class BlePhy(LiteXModule):
                 platform.add_source(path.strip())
 
         # RX configuration registers
-        self.aa = CSRStorage(32, reset=0x8E89BED6, description="")
-        self.ch_idx = CSRStorage(6, reset=39, description="")
-        self.abort = CSRStorage(1, reset=0, description="")
+        self.aa = CSRStorage(
+            32,
+            reset=0x8E89BED6,
+            description="Sets access address to match with.",
+        )
+        self.ch_idx = CSRStorage(
+            6, reset=39, description="Sets channel index to listen to."
+        )
+        self.abort = CSRStorage(
+            1,
+            reset=0,
+            description="Aborts currently receiving packet & blocks new packets from filling the buffer when set to 1. Set to 0 to resume reception.",
+        )
 
         # Received PDU registers
         buffer_addr_width = math.ceil(math.log2(buffer_depth))
         self.rx_payload_buf_ptr = CSRStorage(
-            buffer_addr_width, reset=0, description=""
+            buffer_addr_width,
+            reset=0,
+            description=f"Sets payload buffer read address. Address wraps around {buffer_depth}.",
         )
         self.rx_payload_buf_head_ptr = CSRStatus(
-            buffer_addr_width, description=""
+            buffer_addr_width,
+            description="Payload buffer address of the first payload byte of the oldest packet.",
         )
-        self.rx_payload_buf_data = CSRStatus(8, description="")
-        self.rx_payload_buf_pop = CSRStorage(1, description="")
-        self.rx_header = CSRStatus(16, description="")
-        self.rx_timestamp = CSRStatus(64, description="")
-        self.rx_aa = CSRStatus(32, description="")
+        self.rx_payload_buf_data = CSRStatus(
+            8, description="Payload buffer data at the read address."
+        )
+        self.rx_payload_buf_pop = CSRStorage(
+            1,
+            description="Pop oldest packet from all buffers when written.",
+        )
+        self.rx_header = CSRStatus(
+            16, description="PDU header of the oldest received packet."
+        )
+        self.rx_timestamp = CSRStatus(
+            64,
+            description="Access address match timestamp of the oldest received packet in microseconds since reset.",
+        )
+        self.rx_aa = CSRStatus(
+            32,
+            description="Matched access address of the oldest received packet.",
+        )
         self.rx_metadata = CSRStatus(
-            6 + 1 + 8,
             fields=[
-                CSRField("valid", 1, offset=0, description=""),
-                CSRField("pdu_len", 8, offset=8, description=""),
-                CSRField("ch_idx", 6, offset=16, description=""),
+                CSRField(
+                    "valid",
+                    1,
+                    offset=0,
+                    description="Sets to 1 when CRC is received and matched, sets to 0 otherwise.",
+                ),
+                CSRField(
+                    "pdu_len",
+                    8,
+                    offset=8,
+                    description="The number of bytes contained in the payload buffer that corresponds to the oldest packet. Note that it might be different than the length specified in PDU header when the valid bit is not set to 1.",
+                ),
+                CSRField(
+                    "ch_idx",
+                    6,
+                    offset=16,
+                    description="The receiver channel index of the oldest packet.",
+                ),
             ],
         )
 
         # Interrupt registers
         self.ev = EventManager()
-        self.ev.pdu_detect = EventSourcePulse(description="")
-        self.ev.header_detect = EventSourcePulse(description="")
+        self.ev.pdu_detect = EventSourcePulse(
+            description="Interrupt fired when a whole packet is received or is aborted after its header arrived (with valid = 0). Note: if a packet is buffered, the interrupt will fire only when it becomes the oldest packet."
+        )
+        self.ev.header_detect = EventSourcePulse(
+            description="Interrupt fired when a PDU header is received. Note: if a packet is buffered, the interrupt will fire only when it becomes the oldest packet."
+        )
         self.ev.finalize()
 
         self.specials += Instance(  # pyright: ignore[reportOperatorIssue]
