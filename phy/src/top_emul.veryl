@@ -60082,7 +60082,9 @@ module IQEmulator #(
         if_reset {
             counter = 0;
         } else if i_clk_en {
-            if counter != 60006 {
+            if counter == 60006 {
+                counter = 0;
+            } else {
                 counter += 1;
             }
         }

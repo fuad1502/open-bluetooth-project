@@ -5,6 +5,7 @@
 #include <stdio.h>
 
 static int isr_count = 0;
+static int packet_count = 0;
 
 static void ble_phy_isr(void) {
   uint32_t pending = ble_phy_ev_pending_read();
@@ -24,6 +25,7 @@ static void ble_phy_isr(void) {
 
   if (pending & (1 << CSR_BLE_PHY_EV_PENDING_PDU_DETECT_OFFSET)) {
     printf("BLE PHY PDU detected! (%d)\n", local_isr_count);
+    packet_count += 1;
 
     uint32_t metadata = ble_phy_rx_metadata_read();
     uint64_t timestamp = ble_phy_rx_timestamp_read();
@@ -41,6 +43,9 @@ static void ble_phy_isr(void) {
     printf("PDU length     : %d\n", pdu_len);
     printf("Channel idx    : %d\n", ch_idx);
     printf("\n");
+
+    if (packet_count == 6)
+      ble_phy_abort_write(1);
   }
 }
 
