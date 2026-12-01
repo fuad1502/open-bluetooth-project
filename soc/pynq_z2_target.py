@@ -96,16 +96,12 @@ class BaseSoC(SoCCore):
             )
 
         # BLE PHY ----------------------------------------------------------------------------------
-        led3 = platform.request("user_led", 3)
-        btn3 = platform.request("user_btn", 3)
-
         self.submodules.ble_phy = (  # pyright: ignore[reportAttributeAccessIssue]
             BlePhy(
                 platform=platform,
-                led3_pad=led3,
-                btn3_pad=btn3,
             )
         )
+        self.irq.add("ble_phy")
 
 
 # Build --------------------------------------------------------------------------------------------

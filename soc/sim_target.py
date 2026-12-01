@@ -16,6 +16,7 @@ class BlePhySimSoC(litex_sim.SimSoC):
                 platform=self.platform,
             )
         )
+        self.irq.add("ble_phy")
 
 
 if __name__ == "__main__":
