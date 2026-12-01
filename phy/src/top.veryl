@@ -69,7 +69,7 @@ module Top #(
     var cfo          : signed logic<Width>;
 
     inst frame_detector: FrameDetector #(
-        AAMatchThreshold    : 800000000,
+        AAMatchThreshold    : 600000000,
         IQMagnitudeThreshold: 1000000  ,
     ) (
         i_demod   : demod        ,
