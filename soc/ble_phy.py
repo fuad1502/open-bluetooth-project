@@ -33,6 +33,7 @@ class BlePhy(LiteXModule):
             buffer_addr_width, description=""
         )
         self.rx_payload_buf_data = CSRStatus(8, description="")
+        self.rx_payload_buf_pop = CSRStorage(1, description="")
         self.rx_header = CSRStatus(16, description="")
         self.rx_timestamp = CSRStatus(64, description="")
         self.rx_aa = CSRStatus(32, description="")
@@ -64,11 +65,10 @@ class BlePhy(LiteXModule):
             o_o_pdu_len=self.rx_metadata.fields.pdu_len,  # pyright: ignore[reportAttributeAccessIssue]
             o_o_header_detect=self.ev.header_detect.trigger,
             o_o_pdu_detect=self.ev.pdu_detect.trigger,
-            i_i_header_pending=self.ev.header_detect.pending,
-            i_i_pdu_pending=self.ev.pdu_detect.pending,
             i_i_buf_read_ptr=self.rx_payload_buf_ptr.storage,
             o_o_buf_read_data=self.rx_payload_buf_data.status,
             o_o_buf_head_ptr=self.rx_payload_buf_head_ptr.status,
+            i_i_buf_pop=self.rx_payload_buf_pop.wr_stb,
             i_i_clk=ClockSignal("sys"),
             i_i_rst=~ResetSignal("sys"),
             i_i_clk_en=Constant(1),
