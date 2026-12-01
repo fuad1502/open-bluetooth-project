@@ -19,7 +19,7 @@ module TopEmul #(
     o_pdu_detect    : output logic                           ,
     i_header_pending: input  logic                           ,
     i_pdu_pending   : input  logic                           ,
-    i_buf_read_ptr  : input  logic                           ,
+    i_buf_read_ptr  : input  logic<$clog2(BufferDepth)>      ,
     o_buf_read_data : output logic<8>                        ,
     o_buf_head_ptr  : output logic<$clog2(BufferDepth)>      ,
     i_clk           : input  clock                           ,
