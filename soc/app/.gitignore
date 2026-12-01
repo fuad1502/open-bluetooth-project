@@ -1,0 +1,12 @@
+# Build artifacts
+*.o
+*.elf
+*.bin
+*.d
+*.map
+
+# Bear artifacts
+compile_commands.json
+
+# Clangd
+.clangd
