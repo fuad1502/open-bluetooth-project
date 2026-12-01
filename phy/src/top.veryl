@@ -187,7 +187,8 @@ module Top #(
     assign o_header = header_fifo_head;
 
     // METADATA FIFO
-    var pdu_len: logic<$clog2(PDUMaxLen / 8 + 1)>; // set in *PDU Payload* section
+    var pdu_len       : logic<$clog2(PDUMaxLen / 8 + 1)>; // set in *PDU Payload* section
+    var pdu_fifo_count: logic<$clog2(BufferDepth + 1)>  ; // set in *PDU Payload* section
 
     const MetadataWidth    : u32                                = $clog2(PDUMaxLen / 8 + 1) + 64 + 6 + 32 + 1;
     var   push_metadata    : logic                             ;
@@ -214,6 +215,9 @@ module Top #(
         i_rst                        ,
     );
 
+    let packet_fits_in_buffer: logic = receive_buf_count <: MaxReceiveCount && pdu_fifo_count
+        <= (BufferDepth - PDUMaxLen / 8);
+
     always_ff {
         if_reset {
             latched_timestamp = 0;
@@ -222,7 +226,7 @@ module Top #(
             processing_frame  = 0;
             push_metadata     = 0;
         } else {
-            if aa_match && !processing_frame {
+            if aa_match && !processing_frame && packet_fits_in_buffer {
                 latched_timestamp = timestamp;
                 latched_ch_idx    = i_ch_idx;
                 latched_aa        = i_aa;
@@ -252,7 +256,7 @@ module Top #(
         i_rd_ptr  : i_buf_read_ptr ,
         o_head_ptr: o_buf_head_ptr ,
         o_rd_data : o_buf_read_data,
-        o_count   : _              ,
+        o_count   : pdu_fifo_count ,
         i_clk                      ,
         i_rst                      ,
     );
