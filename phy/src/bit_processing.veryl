@@ -2,6 +2,7 @@ module BitProcessing #(
     param PDUHeaderLen: u32 = 16     ,
     param PDUMaxLen   : u32 = 255 * 8,
     param CRCLen      : u32 = 24     ,
+    param Timeout     : u32 = 50     ,
 ) (
     i_bit     : input logic                   ,
     i_sample  : input logic                   ,
@@ -13,6 +14,7 @@ module BitProcessing #(
     o_header      : output logic<PDUHeaderLen>,
     o_found_header: output logic              ,
     o_done        : output logic              ,
+    o_timeout     : output logic              ,
     o_valid       : output logic              ,
     o_pdu_bytes   : output logic<8>           ,
     o_pdu_bytes_en: output logic              ,
@@ -26,18 +28,28 @@ module BitProcessing #(
     var aa_buffer  : logic<31>;
     var found_frame: logic    ;
 
+    var timeout_counter: logic<$clog2(Timeout + 1)>;
+
     always_ff {
         if_reset {
-            aa_buffer   = 0;
-            found_frame = 0;
-        } else if clk_en && !found_frame {
-            aa_buffer[30] = i_bit;
-            for i in 1..31 {
-                aa_buffer[30 - i] = aa_buffer[31 - i];
-            }
+            aa_buffer       = 0;
+            found_frame     = 0;
+            timeout_counter = 0;
+            o_timeout       = 0;
+        } else if clk_en {
+            if !found_frame {
+                aa_buffer[30] = i_bit;
+                for i in 1..31 {
+                    aa_buffer[30 - i] = aa_buffer[31 - i];
+                }
 
-            if {i_bit, aa_buffer} == i_aa {
-                found_frame = 1;
+                if {i_bit, aa_buffer} == i_aa {
+                    found_frame = 1;
+                } else if timeout_counter == Timeout {
+                    o_timeout = 1;
+                } else {
+                    timeout_counter += 1;
+                }
             }
         }
     }
@@ -247,38 +259,44 @@ module bit_processing_test {
     };
 
     var i_bit         : logic         ;
+    var i_aa          : logic<32>     ;
     var o_pdu         : logic<255 * 8>;
     var o_header      : logic<16>     ;
     var o_found_header: logic         ;
     var o_done        : logic         ;
+    var o_timeout     : logic         ;
     var o_valid       : logic         ;
     // TODO: Check these in test
     var o_pdu_bytes   : logic<8>;
     var o_pdu_bytes_en: logic   ;
 
     inst bit_processing: BitProcessing (
-        i_bit                         ,
-        i_sample      : 1             ,
-        i_aa          : access_address,
-        i_ch_idx      : channel_idx   ,
-        o_pdu                         ,
-        o_header                      ,
-        o_found_header                ,
-        o_done                        ,
-        o_valid                       ,
-        o_pdu_bytes                   ,
-        o_pdu_bytes_en                ,
-        i_clk         : clk           ,
-        i_rst         : rst           ,
-        i_clk_en      : 1             ,
+        i_bit                      ,
+        i_sample      : 1          ,
+        i_aa                       ,
+        i_ch_idx      : channel_idx,
+        o_pdu                      ,
+        o_header                   ,
+        o_found_header             ,
+        o_done                     ,
+        o_timeout                  ,
+        o_valid                    ,
+        o_pdu_bytes                ,
+        o_pdu_bytes_en             ,
+        i_clk         : clk        ,
+        i_rst         : rst        ,
+        i_clk_en      : 1          ,
     );
 
     initial {
+        /* 1. Check with correct AA */
         rst.assert();
+        i_aa = access_address;
 
         for i in 0..(8 + 32 + 16 + (26 * 8) + 24) {
             i_bit = (bits >> i) & 1'b1;
             clk.next();
+            $assert(!bit_processing.o_timeout);
         }
 
         $assert(bit_processing.found_frame);
@@ -296,5 +314,28 @@ module bit_processing_test {
             bit_processing.o_pdu[(255 * 8 - 1)-:(26 * 8)]
                 == 'b0000000000110101010011010101100000110000001100000011000000110001001011010100100001010111010111110100010101001100000010010000111111111110000000110000001100000011010101101011100100000000000000000111001011110000,
         );
+
+        /* 2. Check with incorrect AA */
+        rst.assert();
+        i_aa = access_address >> 1;
+
+        for i in 0..(8 + 32 + 16 + (26 * 8) + 24) {
+            i_bit = (bits >> i) & 1'b1;
+            clk.next();
+            if i >= 50 {
+                $assert(bit_processing.o_timeout);
+            } else {
+                $assert(!bit_processing.o_timeout);
+            }
+        }
+
+        $assert(bit_processing.o_timeout);
+        $assert(!bit_processing.found_frame);
+        $assert(!bit_processing.found_header);
+        $assert(!bit_processing.found_pdu);
+        $assert(!bit_processing.found_crc);
+        $assert(!bit_processing.o_found_header);
+        $assert(!bit_processing.o_done);
+        $assert(!bit_processing.o_valid);
     }
 }

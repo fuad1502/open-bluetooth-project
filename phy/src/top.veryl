@@ -107,6 +107,7 @@ module Top #(
 
     var valid       : logic              ;
     var done        : logic              ;
+    var timeout     : logic              ;
     var header_found: logic              ;
     var header      : logic<PDUHeaderLen>;
     var pdu_bytes   : logic<8>           ;
@@ -122,6 +123,7 @@ module Top #(
         o_found_header: header_found             ,
         o_valid       : valid                    ,
         o_done        : done                     ,
+        o_timeout     : timeout                  ,
         o_pdu_bytes   : pdu_bytes                ,
         o_pdu_bytes_en: pdu_bytes_en             ,
         i_clk                                    ,
@@ -226,7 +228,7 @@ module Top #(
             processing_frame  = 0;
             push_metadata     = 0;
         } else {
-            if processing_frame && (done || i_abort) {
+            if processing_frame && (done || i_abort || timeout) {
                 processing_frame = 0;
                 push_metadata    = header_found;
             } else if aa_match && !processing_frame && packet_fits_in_buffer && !i_abort {
