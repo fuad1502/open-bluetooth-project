@@ -83,16 +83,14 @@ class BaseSoC(SoCCore):
 
         # PS7 EMIO UART ----------------------------------------------------------------------------
         if use_ps7_uart:
-            self.specials += (  # pyright: ignore[reportOperatorIssue]
-                Instance(
-                    "PS7",
-                    o_EMIOUART1TX=uart_pads.rx,  # pyright: ignore[reportAttributeAccessIssue, reportOptionalMemberAccess]
-                    i_EMIOUART1RX=uart_pads.tx,  # pyright: ignore[reportAttributeAccessIssue, reportOptionalMemberAccess]
-                    i_EMIOUART1CTSN=0,
-                    i_EMIOUART1DCDN=0,
-                    i_EMIOUART1DSRN=0,
-                    i_EMIOUART1RIN=0,
-                )
+            self.specials += Instance(  # pyright: ignore[reportOperatorIssue]
+                "PS7",
+                o_EMIOUART1TX=uart_pads.rx,  # pyright: ignore[reportAttributeAccessIssue, reportOptionalMemberAccess]
+                i_EMIOUART1RX=uart_pads.tx,  # pyright: ignore[reportAttributeAccessIssue, reportOptionalMemberAccess]
+                i_EMIOUART1CTSN=0,
+                i_EMIOUART1DCDN=0,
+                i_EMIOUART1DSRN=0,
+                i_EMIOUART1RIN=0,
             )
 
         # BLE PHY ----------------------------------------------------------------------------------
