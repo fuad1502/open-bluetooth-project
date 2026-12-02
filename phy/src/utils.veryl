@@ -1,3 +1,5 @@
+import PhyConfig::*;
+
 module Delay #(
     param Width: u32 = 32,
     param D    : u32 = 1 ,
@@ -26,12 +28,13 @@ module Delay #(
 }
 
 module Timestamp #(
-    param Period: u32 = 20,
+    param Width : u32 = 64                      ,
+    param Period: u32 = IQ_SAMPLE_RATE / 1000000,
 ) (
-    o_timestamp: output logic<64>,
-    i_clk      : input  clock    ,
-    i_rst      : input  reset    ,
-    i_clk_en   : input  logic    ,
+    o_timestamp: output logic<Width>,
+    i_clk      : input  clock       ,
+    i_rst      : input  reset       ,
+    i_clk_en   : input  logic       ,
 ) {
     var counter: logic<$clog2(Period + 1)>;
 

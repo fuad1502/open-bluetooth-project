@@ -1,8 +1,13 @@
+import PhyConfig::*;
+
 module CicDecimator #(
-    param Width : u32 = 32,
-    param Stages: u32 = 4 ,
-    param N     : u32 = 2 ,
-    param R     : u32 = 5 ,
+    param Width       : u32                                = WIDTH              ,
+    param Stages      : u32                                = CIC_STAGES         ,
+    param N           : u32                                = CIC_N              ,
+    param R           : u32                                = CIC_R              ,
+    param FirFractions: u32                                = CIC_FIR_FRACTIONS  ,
+    param FirNumOfTaps: u32                                = CIC_FIR_NUM_OF_TAPS,
+    param FirTaps     : signed logic<Width> [FirNumOfTaps] = CIC_FIR_TAPS       ,
 ) (
     i_d     : input  signed logic<Width>,
     o_d     : output signed logic<Width>,
@@ -73,27 +78,10 @@ module CicDecimator #(
 
     // Compensation Filter
     inst compensation_filter: Fir #(
-        Width    : Width,
-        Fractions: 27   ,
-        N        : 31   ,
-        Bs       : '{
-            32'b00000000000000111110100011010111, 32'b11111111110000100101110110001110,
-            32'b00000000000011010110110100000010, 32'b00000000011010010101101111111101,
-            32'b11111111111101110110111111111010, 32'b11111111010000111000100011110110,
-            32'b11111111001111101110110011000011, 32'b00000010011000011011000111100110,
-            32'b00000010100110100011111111001011, 32'b11110111101011010101111011101000,
-            32'b11111101000010001001110010100000, 32'b00010101001010001000101011110000,
-            32'b11111100101111101110001001100111, 32'b11010110100011011110101011100010,
-            32'b00010000010011111011011010110011, 32'b01001101010100110010010100111111,
-            32'b00010000010011111011011010110011, 32'b11010110100011011110101011100010,
-            32'b11111100101111101110001001100111, 32'b00010101001010001000101011110000,
-            32'b11111101000010001001110010100000, 32'b11110111101011010101111011101000,
-            32'b00000010100110100011111111001011, 32'b00000010011000011011000111100110,
-            32'b11111111001111101110110011000011, 32'b11111111010000111000100011110110,
-            32'b11111111111101110110111111111010, 32'b00000000011010010101101111111101,
-            32'b00000000000011010110110100000010, 32'b11111111110000100101110110001110,
-            32'b00000000000000111110100011010111,
-        },
+        Width    : Width       ,
+        Fractions: FirFractions,
+        N        : FirNumOfTaps,
+        Bs       : FirTaps     ,
     ) (
         i_d     : o_comb  ,
         i_clk_en: o_clk_en,
@@ -108,14 +96,12 @@ module test_cic {
     inst clk: $tb::clock_gen;
     inst rst: $tb::reset_gen ( clk );
 
-    var freq    : u64             ;
-    var i_d     : signed logic<32>;
-    var o_d     : signed logic<32>;
-    var o_clk_en: logic           ;
+    var freq    : u64                ;
+    var i_d     : signed logic<WIDTH>;
+    var o_d     : signed logic<WIDTH>;
+    var o_clk_en: logic              ;
 
-    inst dut: CicDecimator #(
-        Width: 32,
-    ) (
+    inst dut: CicDecimator (
         i_d          ,
         o_d          ,
         o_clk_en     ,
@@ -125,8 +111,8 @@ module test_cic {
     );
 
     inst data_gen: $comp::generator #(
-        Width     : 32      ,
-        SampleRate: 20000000,
+        Width     : WIDTH         ,
+        SampleRate: IQ_SAMPLE_RATE,
     ) (
         clk      ,
         rst      ,
@@ -135,8 +121,8 @@ module test_cic {
     );
 
     inst analyzer: $comp::analyzer #(
-        Width     : 32     ,
-        SampleRate: 4000000,
+        Width     : WIDTH      ,
+        SampleRate: SAMPLE_RATE,
     ) (
         clk             ,
         rst             ,

@@ -1,32 +1,32 @@
+import BleConst::*;
+import PhyConfig::*;
+
 module BitProcessing #(
-    param PDUHeaderLen: u32 = 16     ,
-    param PDUMaxLen   : u32 = 255 * 8,
-    param CRCLen      : u32 = 24     ,
-    param Timeout     : u32 = 50     ,
+    param Timeout: u32 = FRAME_FOUND_TIMEOUT,
 ) (
-    i_bit     : input logic                   ,
-    i_sample  : input logic                   ,
-    i_aa      : input logic<32>               ,
-    i_ch_idx  : input logic<6>                ,
-    i_crc_init: input logic<CRCLen> = 'h555555,
-    // TODO: Remove o_pdu and o_header
-    o_pdu         : output logic<PDUMaxLen>   ,
-    o_header      : output logic<PDUHeaderLen>,
-    o_found_header: output logic              ,
-    o_done        : output logic              ,
-    o_timeout     : output logic              ,
-    o_valid       : output logic              ,
-    o_pdu_bytes   : output logic<8>           ,
-    o_pdu_bytes_en: output logic              ,
-    i_clk         : input  clock              ,
-    i_rst         : input  reset              ,
-    i_clk_en      : input  logic              ,
+    i_bit     : input logic                           ,
+    i_sample  : input logic                           ,
+    i_aa      : input logic<AA_LEN>                   ,
+    i_ch_idx  : input logic<CH_IDX_LEN>               ,
+    i_crc_init: input logic<CRC_LEN>    = CRC_INIT_ADV,
+    // TODO: Remove o_pdu
+    o_pdu         : output logic<PDU_MAX_LEN>   ,
+    o_header      : output logic<PDU_HEADER_LEN>,
+    o_found_header: output logic                ,
+    o_done        : output logic                ,
+    o_timeout     : output logic                ,
+    o_valid       : output logic                ,
+    o_pdu_bytes   : output logic<8>             ,
+    o_pdu_bytes_en: output logic                ,
+    i_clk         : input  clock                ,
+    i_rst         : input  reset                ,
+    i_clk_en      : input  logic                ,
 ) {
     let clk_en: logic = i_clk_en && i_sample;
 
     /* Find Access Address */
-    var aa_buffer  : logic<31>;
-    var found_frame: logic    ;
+    var aa_buffer  : logic<AA_LEN - 1>;
+    var found_frame: logic            ;
 
     var timeout_counter: logic<$clog2(Timeout + 1)>;
 
@@ -38,9 +38,9 @@ module BitProcessing #(
             o_timeout       = 0;
         } else if clk_en {
             if !found_frame {
-                aa_buffer[30] = i_bit;
-                for i in 1..31 {
-                    aa_buffer[30 - i] = aa_buffer[31 - i];
+                aa_buffer[AA_LEN - 2] = i_bit;
+                for i in 1..(AA_LEN - 1) {
+                    aa_buffer[(AA_LEN - 2) - i] = aa_buffer[(AA_LEN - 1) - i];
                 }
 
                 if {i_bit, aa_buffer} == i_aa {
@@ -68,8 +68,8 @@ module BitProcessing #(
     );
 
     /* Latch PDU header */
-    var header_count: logic<$clog2(PDUHeaderLen + 1)>;
-    let found_header: logic                           = found_frame && header_count == PDUHeaderLen;
+    var header_count: logic<$clog2(PDU_HEADER_LEN + 1)>;
+    let found_header: logic                             = found_frame && (header_count == PDU_HEADER_LEN);
     let pdu_len      = o_header[15:8];
 
     always_ff {
@@ -77,10 +77,10 @@ module BitProcessing #(
             header_count = 0;
             o_header     = 0;
         } else if clk_en && found_frame && !found_header {
-            header_count               += 1;
-            o_header[PDUHeaderLen - 1] =  bit_dewhiten;
-            for i in 1..PDUHeaderLen {
-                o_header[PDUHeaderLen - i - 1] = o_header[PDUHeaderLen - i];
+            header_count                 += 1;
+            o_header[PDU_HEADER_LEN - 1] =  bit_dewhiten;
+            for i in 1..PDU_HEADER_LEN {
+                o_header[PDU_HEADER_LEN - i - 1] = o_header[PDU_HEADER_LEN - i];
             }
         }
     }
@@ -88,26 +88,26 @@ module BitProcessing #(
     assign o_found_header = found_header;
 
     /* Latch PDU */
-    var pdu_count: logic<$clog2(PDUMaxLen + 1)>;
-    let found_pdu: logic                        = found_header && (pdu_count >> 3) == pdu_len;
+    var pdu_count: logic<$clog2(PDU_MAX_LEN + 1)>;
+    let found_pdu: logic                          = found_header && ((pdu_count >> 3) == pdu_len);
 
     always_ff {
         if_reset {
             pdu_count = 0;
             o_pdu     = 0;
         } else if clk_en && found_header && !found_pdu {
-            pdu_count            += 1;
-            o_pdu[PDUMaxLen - 1] =  bit_dewhiten;
-            for i in 1..PDUMaxLen {
-                o_pdu[PDUMaxLen - i - 1] = o_pdu[PDUMaxLen - i];
+            pdu_count              += 1;
+            o_pdu[PDU_MAX_LEN - 1] =  bit_dewhiten;
+            for i in 1..PDU_MAX_LEN {
+                o_pdu[PDU_MAX_LEN - i - 1] = o_pdu[PDU_MAX_LEN - i];
             }
         }
     }
 
     /* Calculate CRC */
-    var crc_lsfr      : logic<CRCLen>;
-    var calculated_crc: logic<CRCLen>;
-    var calc_crc      : logic        ;
+    var crc_lsfr      : logic<CRC_LEN>;
+    var calculated_crc: logic<CRC_LEN>;
+    var calc_crc      : logic         ;
 
     inst crc: Crc (
         i_bit        : bit_dewhiten             ,
@@ -124,27 +124,27 @@ module BitProcessing #(
             calculated_crc = 0;
             calc_crc       = 0;
         } else if clk_en && found_pdu && !calc_crc {
-            for i in 0..CRCLen {
-                calculated_crc[i] = crc_lsfr[CRCLen - i - 1];
+            for i in 0..CRC_LEN {
+                calculated_crc[i] = crc_lsfr[CRC_LEN - i - 1];
             }
             calc_crc = 1;
         }
     }
 
     /* Latch CRC */
-    var crc_count   : logic<$clog2(CRCLen + 1)>;
-    let found_crc   : logic                     = found_pdu && crc_count == CRCLen;
-    var received_crc: logic<CRCLen>            ;
+    var crc_count   : logic<$clog2(CRC_LEN + 1)>;
+    let found_crc   : logic                      = found_pdu && crc_count == CRC_LEN;
+    var received_crc: logic<CRC_LEN>            ;
 
     always_ff {
         if_reset {
             crc_count    = 0;
             received_crc = 0;
         } else if clk_en && found_pdu && !found_crc {
-            crc_count                += 1;
-            received_crc[CRCLen - 1] =  bit_dewhiten;
-            for i in 1..CRCLen {
-                received_crc[CRCLen - i - 1] = received_crc[CRCLen - i];
+            crc_count                 += 1;
+            received_crc[CRC_LEN - 1] =  bit_dewhiten;
+            for i in 1..CRC_LEN {
+                received_crc[CRC_LEN - i - 1] = received_crc[CRC_LEN - i];
             }
         }
     }
@@ -180,57 +180,57 @@ module BitProcessing #(
 }
 
 module Dewhiten (
-    i_bit        : input  logic   ,
-    i_ch_idx     : input  logic<6>,
-    i_found_frame: input  logic   ,
-    o_bit        : output logic   ,
-    i_clk        : input  clock   ,
-    i_rst        : input  reset   ,
-    i_clk_en     : input  logic   ,
+    i_bit        : input  logic            ,
+    i_ch_idx     : input  logic<CH_IDX_LEN>,
+    i_found_frame: input  logic            ,
+    o_bit        : output logic            ,
+    i_clk        : input  clock            ,
+    i_rst        : input  reset            ,
+    i_clk_en     : input  logic            ,
 ) {
-    var lsfr: logic<7>;
+    var lsfr: logic<WHITENING_LEN>;
 
     always_ff {
         if i_clk_en {
             if !i_found_frame {
                 lsfr[0] = 1;
-                for i in 1..7 {
-                    lsfr[i] = i_ch_idx[6 - i];
+                for i in 1..WHITENING_LEN {
+                    lsfr[i] = i_ch_idx[(WHITENING_LEN - 1) - i];
                 }
             } else {
-                lsfr[0] = lsfr[6];
+                lsfr[0] = lsfr[WHITENING_LEN - 1];
                 lsfr[1] = lsfr[0];
                 lsfr[2] = lsfr[1];
                 lsfr[3] = lsfr[2];
-                lsfr[4] = lsfr[3] ^ lsfr[6];
+                lsfr[4] = lsfr[3] ^ lsfr[WHITENING_LEN - 1];
                 lsfr[5] = lsfr[4];
                 lsfr[6] = lsfr[5];
             }
         }
     }
 
-    assign o_bit = i_bit ^ lsfr[6];
+    assign o_bit = i_bit ^ lsfr[WHITENING_LEN - 1];
 }
 
 module Crc (
-    i_bit        : input  logic    ,
-    i_crc_init   : input  logic<24>,
-    i_found_frame: input  logic    ,
-    o_crc        : output logic<24>,
-    i_clk        : input  clock    ,
-    i_rst        : input  reset    ,
-    i_clk_en     : input  logic    ,
+    i_bit        : input  logic         ,
+    i_crc_init   : input  logic<CRC_LEN>,
+    i_found_frame: input  logic         ,
+    o_crc        : output logic<CRC_LEN>,
+    i_clk        : input  clock         ,
+    i_rst        : input  reset         ,
+    i_clk_en     : input  logic         ,
 ) {
-    var lsfr: logic<24>;
+    var lsfr: logic<CRC_LEN>;
 
     always_ff {
         if i_clk_en {
             if !i_found_frame {
                 lsfr = i_crc_init;
             } else {
-                let feedback: logic = lsfr[23] ^ i_bit;
+                let feedback: logic = lsfr[CRC_LEN - 1] ^ i_bit;
                 lsfr[0]  = feedback;
-                for i in 1..24 {
+                for i in 1..CRC_LEN {
                     if i == 1 || i == 3 || i == 4 || i == 6 || i == 9 || i == 10 {
                         lsfr[i] = lsfr[i - 1] ^ feedback;
                     } else {
@@ -249,7 +249,7 @@ module bit_processing_test {
     inst clk: $tb::clock_gen;
     inst rst: $tb::reset_gen ( clk );
 
-    const access_address: u32 = 32'h8E89BED6;
+    const access_address: u32 = AA_ADV;
 
     // Raw bits from demodulated `Wearable_device_dataset/_example_radio_data/radio.data`. Channel 39, Frame 0.
     const channel_idx: u32                = 39;
@@ -258,14 +258,14 @@ module bit_processing_test {
         286'b1010111011101000111100100100010010101111010011000111000111111010111111001001011011100111000001011101101010011001101000010100100100100100101000000101111101110101100011011010101110000101100110000100101111101101000010100101101101110100010110101111111100011101000100110111110110101101010101
     };
 
-    var i_bit         : logic         ;
-    var i_aa          : logic<32>     ;
-    var o_pdu         : logic<255 * 8>;
-    var o_header      : logic<16>     ;
-    var o_found_header: logic         ;
-    var o_done        : logic         ;
-    var o_timeout     : logic         ;
-    var o_valid       : logic         ;
+    var i_bit         : logic                ;
+    var i_aa          : logic<AA_LEN>        ;
+    var o_pdu         : logic<PDU_MAX_LEN>   ;
+    var o_header      : logic<PDU_HEADER_LEN>;
+    var o_found_header: logic                ;
+    var o_done        : logic                ;
+    var o_timeout     : logic                ;
+    var o_valid       : logic                ;
     // TODO: Check these in test
     var o_pdu_bytes   : logic<8>;
     var o_pdu_bytes_en: logic   ;
@@ -288,12 +288,17 @@ module bit_processing_test {
         i_clk_en      : 1          ,
     );
 
+    const expected_crc       : u32 = 'hb858e9;
+    const expected_header    : u32 = 'b0001101001100000;
+    const expected_pdu_len   : u32 = 26 * 8;
+    const expected_packet_len: u32 = PREAMBLE_LEN + AA_LEN + PDU_HEADER_LEN + expected_pdu_len + CRC_LEN;
+
     initial {
         /* 1. Check with correct AA */
         rst.assert();
         i_aa = access_address;
 
-        for i in 0..(8 + 32 + 16 + (26 * 8) + 24) {
+        for i in 0..expected_packet_len {
             i_bit = (bits >> i) & 1'b1;
             clk.next();
             $assert(!bit_processing.o_timeout);
@@ -303,15 +308,15 @@ module bit_processing_test {
         $assert(bit_processing.found_header);
         $assert(bit_processing.found_pdu);
         $assert(bit_processing.found_crc);
-        $assert(bit_processing.received_crc == 'hb858e9);
-        $assert(bit_processing.calculated_crc == 'hb858e9);
+        $assert(bit_processing.received_crc == expected_crc);
+        $assert(bit_processing.calculated_crc == expected_crc);
         $assert(bit_processing.o_found_header);
         $assert(bit_processing.o_done);
         $assert(bit_processing.o_valid);
-        $assert(bit_processing.o_header == 'b0001101001100000);
-        $assert(bit_processing.pdu_len == 26);
+        $assert(bit_processing.o_header == expected_header);
+        $assert(bit_processing.pdu_len == (expected_pdu_len / 8));
         $assert(
-            bit_processing.o_pdu[(255 * 8 - 1)-:(26 * 8)]
+            bit_processing.o_pdu[(PDU_MAX_LEN - 1)-:expected_pdu_len]
                 == 'b0000000000110101010011010101100000110000001100000011000000110001001011010100100001010111010111110100010101001100000010010000111111111110000000110000001100000011010101101011100100000000000000000111001011110000,
         );
 
@@ -319,10 +324,10 @@ module bit_processing_test {
         rst.assert();
         i_aa = access_address >> 1;
 
-        for i in 0..(8 + 32 + 16 + (26 * 8) + 24) {
+        for i in 0..expected_packet_len {
             i_bit = (bits >> i) & 1'b1;
             clk.next();
-            if i >= 50 {
+            if i >= FRAME_FOUND_TIMEOUT {
                 $assert(bit_processing.o_timeout);
             } else {
                 $assert(!bit_processing.o_timeout);

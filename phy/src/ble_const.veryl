@@ -1,0 +1,19 @@
+import PhyConfig::*;
+
+package BleConst {
+    const AA_LEN                    : u32                 = 32;
+    const AA_LEN_SAMPLES            : u32                 = AA_LEN * SPS;
+    const AA_ADV                    : u32                 = 32'h8E89BED6;
+    const PREAMBLE_LEN              : u32                 = 8;
+    const PREAMBLE_LEN_SAMPLES      : u32                 = PREAMBLE_LEN * SPS;
+    const PREAMBLE_ADV              : logic<PREAMBLE_LEN> = 8'b01010101;
+    const CLEAN_PREAMBLE_LEN        : u32                 = PREAMBLE_LEN - 2;
+    const CLEAN_PREAMBLE_LEN_SAMPLES: u32                 = CLEAN_PREAMBLE_LEN * SPS;
+    const PDU_HEADER_LEN            : u32                 = 16;
+    const PDU_MAX_BYTES             : u32                 = 255;
+    const PDU_MAX_LEN               : u32                 = PDU_MAX_BYTES * 8;
+    const CRC_LEN                   : u32                 = 24;
+    const CRC_INIT_ADV              : logic<CRC_LEN>      = 'h555555;
+    const WHITENING_LEN             : u32                 = 7;
+    const CH_IDX_LEN                : u32                 = 6;
+}

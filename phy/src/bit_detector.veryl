@@ -1,9 +1,12 @@
+import BleConst::*;
+import PhyConfig::*;
+
 module BitDetector #(
-    param Width              : u32                 = 32        ,
-    param Fractions          : u32                 = 30        ,
-    param PhaseErrorThreshold: signed logic<Width> = (1 <<< 29),
-    param GardnerLoopKp      : logic       <Width> = 2         ,
-    param AcquireSymbols     : u32                 = 4         ,
+    param Width              : u32                 = WIDTH                        ,
+    param Fractions          : u32                 = Width - 2                    ,
+    param PhaseErrorThreshold: signed logic<Width> = GARDNER_LOOP_THRESHOLD       ,
+    param GardnerLoopKp      : logic       <Width> = GARDNER_LOOP_KP              ,
+    param AcquireSymbols     : u32                 = COARSE_PHASE_ACQUISITION_SYMS,
 ) (
     i_demod : input  signed logic<Width>,
     i_cfo   : input  signed logic<Width>,
@@ -29,47 +32,52 @@ module BitDetector #(
         }
     }
 
-    var demod_taps: signed logic<Width> [4];
+    var demod_taps: signed logic<Width> [SPS];
 
     always_ff {
         if_reset {
-            for i in 0..4 {
+            for i in 0..SPS {
                 demod_taps[i] = 0;
             }
         } else if i_clk_en && cfo_latched {
             demod_taps[0] = demod_cfo;
-            for i in 1..4 {
+            for i in 1..SPS {
                 demod_taps[i] = demod_taps[i - 1];
             }
         }
     }
 
-    type BaseType       = signed logic<Width>    ;
-    type ExpandedType   = signed logic<Width * 2>;
-    type AccumulateType = signed logic<Width + 4>;
+    type BaseType       = signed logic<Width>                                        ;
+    type ExpandedType   = signed logic<Width * 2>                                    ;
+    type AccumulateType = signed logic<Width + $clog2(COARSE_PHASE_ACQUISITION_SYMS)>;
 
     // Gardner Loop variables
-    var sample_phase      : logic   <3>;
-    var sample_phase_reset: logic   <3>;
-    var phase_error_acc   : BaseType   ;
+    var sample_phase      : logic   <$clog2(SPS + 1)>;
+    var sample_phase_reset: logic   <$clog2(SPS + 1)>;
+    var phase_error_acc   : BaseType                 ;
 
-    let error       : ExpandedType        = (demod_taps[1] as ExpandedType
-        * (demod_cfo as ExpandedType - demod_taps[3] as ExpandedType));
+    let middle: u32 = SPS / 2 - 1;
+    let last  : u32 = SPS - 1;
+
+    let error       : ExpandedType        = (demod_taps[middle] as ExpandedType
+        * (demod_cfo as ExpandedType - demod_taps[last] as ExpandedType));
     let scaled_error: signed logic<Width> = (error >>> Fractions >>> GardnerLoopKp) as BaseType;
 
     // Initial phase estimation variables
-    var acquiring : logic                ;
-    var acq_symbol: logic         <4>    ;
-    var acq_phase : logic         <2>    ;
-    var bin_acc   : AccumulateType    [4];
+    var acquiring : logic                                       ;
+    var acq_symbol: logic         <$clog2(AcquireSymbols)>      ;
+    var acq_phase : logic         <$clog2(SPS)>                 ;
+    var bin_acc   : AccumulateType                         [SPS];
 
     let abs_demod: AccumulateType = (if demod_cfo <: 0 ? -demod_cfo : demod_cfo) as AccumulateType;
 
+    // TODO: Dynamically generate this based on SPS
     let bin0_val: AccumulateType = bin_acc[0];
     let bin1_val: AccumulateType = bin_acc[1];
     let bin2_val: AccumulateType = bin_acc[2];
     let bin3_val: AccumulateType = bin_acc[3] + abs_demod;
 
+    // TODO: Dynamically generate this based on SPS
     let max_01_idx: logic         <2> = if bin1_val >: bin0_val ? 1 : 0;
     let max_01_val: AccumulateType    = if bin1_val >: bin0_val ? bin1_val : bin0_val;
     let max_23_idx: logic         <2> = if bin3_val >: bin2_val ? 3 : 2;
@@ -78,29 +86,28 @@ module BitDetector #(
 
     always_ff {
         if_reset {
-            acquiring          = 1;
-            acq_phase          = 0;
-            acq_symbol         = 0;
-            bin_acc[0]         = 0;
-            bin_acc[1]         = 0;
-            bin_acc[2]         = 0;
-            bin_acc[3]         = 0;
+            acquiring  = 1;
+            acq_phase  = 0;
+            acq_symbol = 0;
+            for i in 0..SPS {
+                bin_acc[i] = 0;
+            }
             sample_phase       = 0;
-            sample_phase_reset = 3;
+            sample_phase_reset = SPS - 1;
             phase_error_acc    = 0;
             o_sample           = 0;
             o_bit              = 0;
         } else if i_clk_en && cfo_latched {
             if acquiring {
                 o_sample = 0;
-                if acq_phase == 3 && acq_symbol == (AcquireSymbols - 1) as 4 {
+                if acq_phase == (SPS - 1) && acq_symbol == (AcquireSymbols - 1) as 4 {
                     acquiring          = 0;
-                    sample_phase_reset = 3;
+                    sample_phase_reset = SPS - 1;
                     phase_error_acc    = 0;
-                    sample_phase       = if best_bin == 0 ? 0 : 4 - (best_bin as 3);
+                    sample_phase       = if best_bin == 0 ? 0 : SPS - (best_bin as ($clog2(SPS + 1)));
                 } else {
                     bin_acc[acq_phase] += abs_demod;
-                    if acq_phase == 3 {
+                    if acq_phase == SPS - 1 {
                         acq_phase  =  0;
                         acq_symbol += 1;
                     } else {
@@ -113,13 +120,13 @@ module BitDetector #(
                     o_sample     = 0;
                 } else if sample_phase == 0 {
                     if phase_error_acc >: PhaseErrorThreshold {
-                        sample_phase_reset = 2;
+                        sample_phase_reset = SPS - 2;
                         phase_error_acc    = phase_error_acc + scaled_error - PhaseErrorThreshold;
                     } else if phase_error_acc <: -PhaseErrorThreshold {
-                        sample_phase_reset = 4;
+                        sample_phase_reset = SPS;
                         phase_error_acc    = phase_error_acc + scaled_error + PhaseErrorThreshold;
                     } else {
-                        sample_phase_reset =  3;
+                        sample_phase_reset =  SPS - 1;
                         phase_error_acc    += scaled_error;
                     }
                     sample_phase += 1;
@@ -140,12 +147,13 @@ module bit_detector_test {
     inst rst_0: $tb::reset_gen ( clk );
     inst rst_1: $tb::reset_gen ( clk );
 
-    const width         : u32 = 32;
-    const sps           : u32 = 4;
-    const amplitude     : i32 = (1 << 29);
-    const offset        : i32 = 30;
-    const noise_db      : i32 = 60;
-    const access_address: u32 = 32'h8E89BED6;
+    const width           : u32 = WIDTH;
+    const sps             : u32 = SPS;
+    const amplitude       : i32 = (1 << (width - 2));
+    const offset          : i32 = 30;
+    const noise_db        : i32 = 60;
+    const access_address  : u32 = AA_ADV;
+    const acquisition_syms: u32 = COARSE_PHASE_ACQUISITION_SYMS;
 
     var i_demod : signed logic<width>;
     var i_cfo   : signed logic<width>;
@@ -190,7 +198,7 @@ module bit_detector_test {
         i_cfo       = 10;
         i_amplitude = amplitude;
         i_noise_db  = noise_db;
-        i_data      = {'h1234567, access_address, 'b01010101};
+        i_data      = {'h1234567, access_address, PREAMBLE_ADV};
         i_data_en   = 1;
 
         clk.next();
@@ -206,21 +214,22 @@ module bit_detector_test {
         clk.next();
 
         // Initial phase estimation
-        for _ in 0..(4 * sps) {
+        for _ in 0..(acquisition_syms * sps) {
             clk.next();
         }
 
         // Check the rest of the data
-        var bit_count: u32;
-        bit_count = 0;
-        for _ in 0..(60 * sps) {
+        let rest_data_len: u32 = 64 - acquisition_syms;
+        var bit_count    : u32;
+        bit_count     = 0;
+        for _ in 0..rest_data_len * sps {
             clk.next();
-            if o_sample && bit_count <: 60 {
-                $assert(o_bit == ((i_data >> (4 + bit_count)) & 'b1));
+            if o_sample && bit_count <: rest_data_len {
+                $assert(o_bit == ((i_data >> (acquisition_syms + bit_count)) & 'b1));
                 bit_count += 1;
             }
         }
 
-        $assert(bit_count == 60);
+        $assert(bit_count == rest_data_len);
     }
 }

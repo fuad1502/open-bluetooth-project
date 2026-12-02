@@ -1,22 +1,22 @@
+import BleConst::*;
+import PhyConfig::*;
+
 module Top #(
-    param Width          : u32 = 32                             ,
-    param PDUHeaderLen   : u32 = 16                             ,
-    param PDUMaxLen      : u32 = 255 * 8                        ,
-    param CRCLen         : u32 = 24                             ,
-    param MaxReceiveCount: u32 = 4                              ,
-    param BufferDepth    : u32 = MaxReceiveCount * PDUMaxLen / 8,
+    param Width          : u32 = WIDTH                          ,
+    param MaxReceiveCount: u32 = MAX_RECEIVE_COUNT              ,
+    param BufferDepth    : u32 = MaxReceiveCount * PDU_MAX_BYTES,
 ) (
     i_inphase      : input  signed logic<Width>                    ,
     i_quadrature   : input  signed logic<Width>                    ,
-    i_aa           : input  logic       <32>                       ,
-    i_ch_idx       : input  logic       <6>                        ,
+    i_aa           : input  logic       <AA_LEN>                   ,
+    i_ch_idx       : input  logic       <CH_IDX_LEN>               ,
     i_abort        : input  logic                                  ,
-    o_header       : output logic       <PDUHeaderLen>             ,
-    o_timestamp    : output logic       <64>                       ,
-    o_aa           : output logic       <32>                       ,
-    o_ch_idx       : output logic       <6>                        ,
+    o_header       : output logic       <PDU_HEADER_LEN>           ,
+    o_timestamp    : output logic       <TIMESTAMP_WIDTH>          ,
+    o_aa           : output logic       <AA_LEN>                   ,
+    o_ch_idx       : output logic       <CH_IDX_LEN>               ,
     o_valid        : output logic                                  ,
-    o_pdu_len      : output logic       <$clog2(PDUMaxLen / 8 + 1)>,
+    o_pdu_len      : output logic       <$clog2(PDU_MAX_BYTES + 1)>,
     o_header_detect: output logic                                  ,
     o_pdu_detect   : output logic                                  ,
     i_buf_read_ptr : input  logic       <$clog2(BufferDepth)>      ,
@@ -68,10 +68,7 @@ module Top #(
     var aa_match     : logic              ;
     var cfo          : signed logic<Width>;
 
-    inst frame_detector: FrameDetector #(
-        AAMatchThreshold    : 600000000,
-        IQMagnitudeThreshold: 1000000  ,
-    ) (
+    inst frame_detector: FrameDetector (
         i_demod   : demod        ,
         i_mag     : mag          ,
         i_aa                     ,
@@ -101,17 +98,17 @@ module Top #(
     );
 
     // Latched in *DATA INTERFACE SECTION* below
-    var latched_timestamp: logic<64>;
-    var latched_ch_idx   : logic<6> ;
-    var latched_aa       : logic<32>;
+    var latched_timestamp: logic<TIMESTAMP_WIDTH>;
+    var latched_ch_idx   : logic<CH_IDX_LEN>     ;
+    var latched_aa       : logic<AA_LEN>         ;
 
-    var valid       : logic              ;
-    var done        : logic              ;
-    var timeout     : logic              ;
-    var header_found: logic              ;
-    var header      : logic<PDUHeaderLen>;
-    var pdu_bytes   : logic<8>           ;
-    var pdu_bytes_en: logic              ;
+    var valid       : logic                ;
+    var done        : logic                ;
+    var timeout     : logic                ;
+    var header_found: logic                ;
+    var header      : logic<PDU_HEADER_LEN>;
+    var pdu_bytes   : logic<8>             ;
+    var pdu_bytes_en: logic                ;
 
     inst bit_processing: BitProcessing (
         i_bit         : detected_bit             ,
@@ -134,9 +131,12 @@ module Top #(
     /* DATA INTERFACE SECTION */
 
     // TIMESTAMP
-    var timestamp: logic<64>;
+    var timestamp: logic<TIMESTAMP_WIDTH>;
 
-    inst timer: Timestamp (
+    inst timer: Timestamp #(
+        Width : TIMESTAMP_WIDTH         ,
+        Period: IQ_SAMPLE_RATE / 1000000,
+    ) (
         o_timestamp: timestamp,
         i_clk                 ,
         i_rst                 ,
@@ -147,13 +147,13 @@ module Top #(
 
     // HEADER FIFO
     var header_fifo_push : logic                             ;
-    var header_fifo_in   : logic<PDUHeaderLen>               ;
+    var header_fifo_in   : logic<PDU_HEADER_LEN>             ;
     var header_head_ptr  : logic<$clog2(MaxReceiveCount)>    ;
-    var header_fifo_head : logic<PDUHeaderLen>               ;
+    var header_fifo_head : logic<PDU_HEADER_LEN>             ;
     var receive_buf_count: logic<$clog2(MaxReceiveCount + 1)>;
 
     inst header_fifo: FifoSymmetric #(
-        Width: PDUHeaderLen   ,
+        Width: PDU_HEADER_LEN ,
         Depth: MaxReceiveCount,
     ) (
         i_data    : header_fifo_in   ,
@@ -189,10 +189,11 @@ module Top #(
     assign o_header = header_fifo_head;
 
     // METADATA FIFO
-    var pdu_len       : logic<$clog2(PDUMaxLen / 8 + 1)>; // set in *PDU Payload* section
+    var pdu_len       : logic<$clog2(PDU_MAX_BYTES + 1)>; // set in *PDU Payload* section
     var pdu_fifo_count: logic<$clog2(BufferDepth + 1)>  ; // set in *PDU Payload* section
 
-    const MetadataWidth    : u32                                = $clog2(PDUMaxLen / 8 + 1) + 64 + 6 + 32 + 1;
+    const MetadataWidth    : u32                                = $clog2(PDU_MAX_BYTES + 1) + TIMESTAMP_WIDTH
+        + CH_IDX_LEN + AA_LEN + 1;
     var   push_metadata    : logic                             ;
     var   metadata_head_ptr: logic<$clog2(MaxReceiveCount)>    ;
     var   metadata_in      : logic<MetadataWidth>              ;
@@ -218,7 +219,7 @@ module Top #(
     );
 
     let packet_fits_in_buffer: logic = receive_buf_count <: MaxReceiveCount && pdu_fifo_count
-        <= (BufferDepth - PDUMaxLen / 8);
+        <= (BufferDepth - PDU_MAX_BYTES);
 
     always_ff {
         if_reset {
@@ -381,11 +382,11 @@ module top_test_not_buffered {
     inst clk: $tb::clock_gen;
     inst rst: $tb::reset_gen ( clk );
 
-    var o_inphase   : signed logic<32>;
-    var o_quadrature: signed logic<32>;
+    var o_inphase   : signed logic<WIDTH>;
+    var o_quadrature: signed logic<WIDTH>;
 
     inst quadrature_gen: $comp::quadrature_generator #(
-        Width    : 32                                        ,
+        Width    : WIDTH                                     ,
         Fractions: 30                                        ,
         FilePath : "test_bench/data/iq_max2830_20msps_39.npy",
     ) (
@@ -395,25 +396,25 @@ module top_test_not_buffered {
         rst           ,
     );
 
-    const expected_headers : logic<16>          [4] = '{
+    const expected_headers : logic<PDU_HEADER_LEN>            [4] = '{
         16'b0001101001100000, 16'b0000110011000011, 16'b0000011001000100, 16'b0010000101100010
     };
-    const expected_pdu_lens: logic<$clog2(256)> [4] = '{26, 12, 6, 33};
+    const expected_pdu_lens: logic<$clog2(PDU_MAX_BYTES + 1)> [4] = '{26, 12, 6, 33};
 
-    var o_header       : logic<16>         ;
-    var o_ch_idx       : logic<6>          ;
-    var o_aa           : logic<32>         ;
-    var o_valid        : logic             ;
-    var o_pdu_len      : logic<$clog2(256)>;
-    var o_header_detect: logic             ;
-    var o_pdu_detect   : logic             ;
+    var o_header       : logic<PDU_HEADER_LEN>           ;
+    var o_ch_idx       : logic<CH_IDX_LEN>               ;
+    var o_aa           : logic<AA_LEN>                   ;
+    var o_valid        : logic                           ;
+    var o_pdu_len      : logic<$clog2(PDU_MAX_BYTES + 1)>;
+    var o_header_detect: logic                           ;
+    var o_pdu_detect   : logic                           ;
 
     var i_buf_pop: logic;
 
     inst top: Top (
         i_inphase      : o_inphase   ,
         i_quadrature   : o_quadrature,
-        i_aa           : 32'h8E89BED6,
+        i_aa           : AA_ADV      ,
         i_ch_idx       : 39          ,
         i_abort        : 0           ,
         o_header                     ,
@@ -464,7 +465,7 @@ module top_test_not_buffered {
                     $assert(top.metadata_fifo.o_count == 1);
                     $assert(top.pdu_fifo.o_count == expected_pdu_lens[i]);
                     $assert(o_ch_idx == 39);
-                    $assert(o_aa == 32'h8E89BED6);
+                    $assert(o_aa == AA_ADV);
                     $assert(o_valid);
                     $assert(o_pdu_len == expected_pdu_lens[i]);
                     // TODO: Check payload
@@ -502,11 +503,11 @@ module top_test_buffered {
     inst clk: $tb::clock_gen;
     inst rst: $tb::reset_gen ( clk );
 
-    var o_inphase   : signed logic<32>;
-    var o_quadrature: signed logic<32>;
+    var o_inphase   : signed logic<WIDTH>;
+    var o_quadrature: signed logic<WIDTH>;
 
     inst quadrature_gen: $comp::quadrature_generator #(
-        Width    : 32                                        ,
+        Width    : WIDTH                                     ,
         Fractions: 30                                        ,
         FilePath : "test_bench/data/iq_max2830_20msps_39.npy",
     ) (
@@ -516,25 +517,25 @@ module top_test_buffered {
         rst           ,
     );
 
-    const expected_headers : logic<16>          [4] = '{
+    const expected_headers : logic<PDU_HEADER_LEN>            [4] = '{
         16'b0001101001100000, 16'b0000110011000011, 16'b0000011001000100, 16'b0010000101100010
     };
-    const expected_pdu_lens: logic<$clog2(256)> [4] = '{26, 12, 6, 33};
+    const expected_pdu_lens: logic<$clog2(PDU_MAX_BYTES + 1)> [4] = '{26, 12, 6, 33};
 
-    var o_header       : logic<16>         ;
-    var o_ch_idx       : logic<6>          ;
-    var o_aa           : logic<32>         ;
-    var o_valid        : logic             ;
-    var o_pdu_len      : logic<$clog2(256)>;
-    var o_header_detect: logic             ;
-    var o_pdu_detect   : logic             ;
+    var o_header       : logic<PDU_HEADER_LEN>           ;
+    var o_ch_idx       : logic<CH_IDX_LEN>               ;
+    var o_aa           : logic<AA_LEN>                   ;
+    var o_valid        : logic                           ;
+    var o_pdu_len      : logic<$clog2(PDU_MAX_BYTES + 1)>;
+    var o_header_detect: logic                           ;
+    var o_pdu_detect   : logic                           ;
 
     var i_buf_pop: logic;
 
     inst top: Top (
         i_inphase      : o_inphase   ,
         i_quadrature   : o_quadrature,
-        i_aa           : 32'h8E89BED6,
+        i_aa           : AA_ADV      ,
         i_ch_idx       : 39          ,
         i_abort        : 0           ,
         o_header                     ,
@@ -554,9 +555,9 @@ module top_test_buffered {
         i_clk_en       : 1           ,
     );
 
-    var header_detect_count: logic<3>                  ;
-    var pdu_detect_count   : logic<3>                  ;
-    var pdu_payload_count  : logic<$clog2(255 * 4 + 1)>;
+    var header_detect_count: logic<3>                            ;
+    var pdu_detect_count   : logic<3>                            ;
+    var pdu_payload_count  : logic<$clog2(PDU_MAX_BYTES * 4 + 1)>;
 
     initial {
         header_detect_count = 0;
@@ -626,7 +627,7 @@ module top_test_buffered {
                 clk.next();
                 $assert(o_header == expected_headers[i + 1]);
                 $assert(o_ch_idx == 39);
-                $assert(o_aa == 32'h8E89BED6);
+                $assert(o_aa == AA_ADV);
                 $assert(o_valid);
                 $assert(o_pdu_len == expected_pdu_lens[i + 1]);
             }
@@ -639,11 +640,11 @@ module top_test_abort {
     inst clk: $tb::clock_gen;
     inst rst: $tb::reset_gen ( clk );
 
-    var o_inphase   : signed logic<32>;
-    var o_quadrature: signed logic<32>;
+    var o_inphase   : signed logic<WIDTH>;
+    var o_quadrature: signed logic<WIDTH>;
 
     inst quadrature_gen: $comp::quadrature_generator #(
-        Width    : 32                                        ,
+        Width    : WIDTH                                     ,
         Fractions: 30                                        ,
         FilePath : "test_bench/data/iq_max2830_20msps_39.npy",
     ) (
@@ -653,17 +654,17 @@ module top_test_abort {
         rst           ,
     );
 
-    var i_abort        : logic             ;
-    var o_header       : logic<16>         ;
-    var o_valid        : logic             ;
-    var o_pdu_len      : logic<$clog2(256)>;
-    var o_header_detect: logic             ;
-    var o_pdu_detect   : logic             ;
+    var i_abort        : logic                           ;
+    var o_header       : logic<PDU_HEADER_LEN>           ;
+    var o_valid        : logic                           ;
+    var o_pdu_len      : logic<$clog2(PDU_MAX_BYTES + 1)>;
+    var o_header_detect: logic                           ;
+    var o_pdu_detect   : logic                           ;
 
     inst top: Top (
         i_inphase      : o_inphase   ,
         i_quadrature   : o_quadrature,
-        i_aa           : 32'h8E89BED6,
+        i_aa           : AA_ADV      ,
         i_ch_idx       : 39          ,
         i_abort                      ,
         o_header                     ,

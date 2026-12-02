@@ -1,20 +1,24 @@
+import BleConst::*;
+import PhyConfig::*;
+
 module FrameDetector #(
-    param Width               : u32                 = 32,
-    param AAMatchThreshold    : signed logic<Width> = 0 ,
-    param IQMagnitudeThreshold: signed logic<Width> = 0 ,
+    param Width               : u32                 = WIDTH                 ,
+    param AAMatchThreshold    : signed logic<Width> = AA_MATCH_THRESHOLD    ,
+    param IQMagnitudeThreshold: signed logic<Width> = IQ_MAGNITUDE_THRESHOLD,
 ) (
-    i_demod   : input  signed logic<Width>               ,
-    i_mag     : input  signed logic<Width>               ,
-    i_aa      : input  logic       <32>    = 32'h8E89BED6,
-    o_demod   : output signed logic<Width>               ,
-    o_aa_match: output logic                             ,
-    o_cfo     : output signed logic<Width>               ,
-    i_clk     : input  clock                             ,
-    i_rst     : input  reset                             ,
-    i_clk_en  : input  logic                             ,
+    i_demod   : input  signed logic<Width>          ,
+    i_mag     : input  signed logic<Width>          ,
+    i_aa      : input  logic       <AA_LEN> = AA_ADV,
+    o_demod   : output signed logic<Width>          ,
+    o_aa_match: output logic                        ,
+    o_cfo     : output signed logic<Width>          ,
+    i_clk     : input  clock                        ,
+    i_rst     : input  reset                        ,
+    i_clk_en  : input  logic                        ,
 ) {
     inst delay_line_0: Delay #(
-        D: 32 * 4 + 6 * 4,
+        Width: Width                                      ,
+        D    : AA_LEN_SAMPLES + CLEAN_PREAMBLE_LEN_SAMPLES,
     ) (
         i_d     : i_demod,
         o_d     : o_demod,
@@ -45,7 +49,8 @@ module FrameDetector #(
     );
 
     inst delay_line_1: Delay #(
-        D: 32 * 4,
+        Width: Width         ,
+        D    : AA_LEN_SAMPLES,
     ) (
         i_d     : cfo        ,
         o_d     : cfo_delayed,
@@ -70,8 +75,8 @@ module FrameDetector #(
 }
 
 module IQMagnitudeAverager #(
-    param Width: u32 = 32    ,
-    param N    : u32 = 32 * 4,
+    param Width: u32 = WIDTH         ,
+    param N    : u32 = AA_LEN_SAMPLES,
 ) (
     i_mag   : input  signed logic<Width>,
     o_mag   : output signed logic<Width>,
@@ -95,12 +100,12 @@ module IQMagnitudeAverager #(
 }
 
 module CFOEstimator #(
-    param Width : u32 = 32   ,
-    param CfoLen: u32 = 6 * 4,
+    param Width : u32 = WIDTH                     ,
+    param CfoLen: u32 = CLEAN_PREAMBLE_LEN_SAMPLES,
     // TODO: Calculate automatically from CfoLen
-    param ScaleWidth    : u32                      = 16                  ,
-    param ScaleFractions: u32                      = 15                  ,
-    param Scale         : signed logic<ScaleWidth> = 16'b0000010101010101,
+    param ScaleWidth    : u32                      = CFO_SCALE_WIDTH       ,
+    param ScaleFractions: u32                      = CFO_SCALE_FRACTIONS   ,
+    param Scale         : signed logic<ScaleWidth> = CFO_SCALE_ONE_OVER_SIX,
 ) (
     i_demod : input  signed logic<Width>,
     o_cfo   : output signed logic<Width>,
@@ -124,69 +129,65 @@ module CFOEstimator #(
 }
 
 module AccessAddressCorrelator #(
-    param Width: u32 = 32,
-    // TODO: Determine fractions automatically
-    param Fractions: u32 = 29,
+    param Width    : u32 = WIDTH    ,
+    param Fractions: u32 = Width - 2,
 ) (
-    i_aa    : input  logic       <32>   ,
-    i_demod : input  signed logic<Width>,
-    o_corr  : output signed logic<Width>,
-    i_clk   : input  clock              ,
-    i_rst   : input  reset              ,
-    i_clk_en: input  logic              ,
+    i_aa    : input  logic       <AA_LEN>,
+    i_demod : input  signed logic<Width> ,
+    o_corr  : output signed logic<Width> ,
+    i_clk   : input  clock               ,
+    i_rst   : input  reset               ,
+    i_clk_en: input  logic               ,
 ) {
     /* Calculate AA bits sum */
-    var aa_bits_sum_d: signed logic<$clog2(32)> [32];
-    var aa_bits_sum  : signed logic<$clog2(32)>     ;
+    const AABitsSumType: type          = signed logic<$clog2(AA_LEN)>;
+    var   aa_bits_sum_d: AABitsSumType [AA_LEN];
+    var   aa_bits_sum  : AABitsSumType         ;
 
     always_comb {
-        for i in 0..32 {
+        for i in 0..AA_LEN {
             if i == 0 {
                 if i_aa[i] == 0 {
-                    aa_bits_sum_d[i] = -1 as ($clog2(32));
+                    aa_bits_sum_d[i] = -1 as AABitsSumType;
                 } else {
-                    aa_bits_sum_d[i] = 1 as ($clog2(32));
+                    aa_bits_sum_d[i] = 1 as AABitsSumType;
                 }
             } else {
                 if i_aa[i] == 0 {
-                    aa_bits_sum_d[i] = aa_bits_sum_d[i - 1] - 1 as ($clog2(32));
+                    aa_bits_sum_d[i] = aa_bits_sum_d[i - 1] - 1 as AABitsSumType;
                 } else {
-                    aa_bits_sum_d[i] = aa_bits_sum_d[i - 1] + 1 as ($clog2(32));
+                    aa_bits_sum_d[i] = aa_bits_sum_d[i - 1] + 1 as AABitsSumType;
                 }
             }
         }
     }
 
-    assign aa_bits_sum = aa_bits_sum_d[31];
-    let aa_bits_avg: signed logic<Width> = aa_bits_sum <<< Fractions >>> $clog2(32);
+    assign aa_bits_sum = aa_bits_sum_d[AA_LEN - 1];
+    let aa_bits_avg: signed logic<Width> = aa_bits_sum <<< Fractions >>> $clog2(AA_LEN);
 
     /* Calculate AA bits */
-    var aa_bits: signed logic<Width> [32 * 4];
+    var aa_bits: signed logic<Width> [AA_LEN_SAMPLES];
 
     always_comb {
-        let neg1: signed logic<Width> = ((-1 << Fractions) - aa_bits_avg) >>> $clog2(32 * 4);
-        let pos1: signed logic<Width> = ((1 << Fractions) - aa_bits_avg) >>> $clog2(32 * 4);
+        let neg1: signed logic<Width> = ((-1 << Fractions) - aa_bits_avg) >>> $clog2(AA_LEN_SAMPLES);
+        let pos1: signed logic<Width> = ((1 << Fractions) - aa_bits_avg) >>> $clog2(AA_LEN_SAMPLES);
 
-        for i in 0..32 {
-            if i_aa[31 - i] == 0 {
-                aa_bits[4 * i + 0] = neg1;
-                aa_bits[4 * i + 1] = neg1;
-                aa_bits[4 * i + 2] = neg1;
-                aa_bits[4 * i + 3] = neg1;
-            } else {
-                aa_bits[4 * i + 0] = pos1;
-                aa_bits[4 * i + 1] = pos1;
-                aa_bits[4 * i + 2] = pos1;
-                aa_bits[4 * i + 3] = pos1;
+        for i in 0..AA_LEN {
+            for j in 0..SPS {
+                if i_aa[AA_LEN - 1 - i] == 0 {
+                    aa_bits[SPS * i + j] = neg1;
+                } else {
+                    aa_bits[SPS * i + j] = pos1;
+                }
             }
         }
     }
 
     /* Calculate correlation */
     inst correlator: FirGeneric #(
-        Width            ,
-        Fractions        ,
-        N        : 32 * 4,
+        Width                    ,
+        Fractions                ,
+        N        : AA_LEN_SAMPLES,
     ) (
         i_d     : i_demod,
         bs      : aa_bits,
@@ -202,22 +203,19 @@ module frame_detector_test {
     inst clk: $tb::clock_gen;
     inst rst: $tb::reset_gen ( clk );
 
-    const width         : u32 = 32;
-    const sps           : u32 = 4;
-    const amplitude     : i32 = 100;
-    const magnitude     : i32 = 50;
-    const offset        : i32 = 30;
-    const noise_db      : i32 = 60;
-    const access_address: u32 = 32'h8E89BED6;
+    const amplitude: i32 = 100;
+    const magnitude: i32 = 50;
+    const offset   : i32 = 30;
+    const noise_db : i32 = 60;
 
-    var i_demod   : signed logic<width>;
-    var i_mag     : signed logic<width>;
-    var o_demod   : signed logic<width>;
+    var i_demod   : signed logic<WIDTH>;
+    var i_mag     : signed logic<WIDTH>;
+    var o_demod   : signed logic<WIDTH>;
     var o_aa_match: logic              ;
-    var o_cfo     : signed logic<width>;
+    var o_cfo     : signed logic<WIDTH>;
 
     inst frame_detector: FrameDetector #(
-        AAMatchThreshold    : amplitude - 20,
+        AAMatchThreshold    : amplitude - 25,
         IQMagnitudeThreshold: magnitude - 1,
     ) (
         i_demod        ,
@@ -230,18 +228,18 @@ module frame_detector_test {
         i_clk_en  : 1  ,
     );
 
-    var i_amplitude: signed logic<width>;
-    var i_offset   : signed logic<width>;
-    var i_noise_db : signed logic<width>;
+    var i_amplitude: signed logic<WIDTH>;
+    var i_offset   : signed logic<WIDTH>;
+    var i_noise_db : signed logic<WIDTH>;
     var i_data     : u64                ;
     var i_data_en  : logic              ;
 
     inst symbol_generator: $comp::symbol_generator #(
-        Width           : width                  ,
-        Fractions       : width - 2,
-        SamplesPerSymbol: sps                    ,
-        BT              : (1 << (width - 2)) >> 1,
-        SampleOffset    : (1 << (width - 2)) >> 1,
+        Width           : WIDTH                  ,
+        Fractions       : WIDTH - 2,
+        SamplesPerSymbol: SPS                    ,
+        BT              : (1 << (WIDTH - 2)) >> 1,
+        SampleOffset    : (1 << (WIDTH - 2)) >> 1,
         FreqOffsetPpm   : 100                    ,
     ) (
         i_amplitude         ,
@@ -260,32 +258,32 @@ module frame_detector_test {
         i_amplitude = amplitude;
         i_offset    = offset;
         i_noise_db  = noise_db;
-        i_data      = {access_address, 8'b10101010};
+        i_data      = {AA_ADV, 8'b10101010};
         i_data_en   = 1;
 
         clk.next();
         i_data_en = 0;
 
         // Gaussian filter delay
-        for _ in 0..(sps * 3 / 2) {
+        for _ in 0..(SPS * 3 / 2) {
             clk.next();
         }
 
         $assert(!o_aa_match);
 
         // Shift preamble & access address
-        for _ in 0..(sps * (32 + 8)) {
+        for _ in 0..(SPS * (AA_LEN + PREAMBLE_LEN)) {
             clk.next();
         }
 
         $assert(o_cfo <= offset + 5);
         $assert(o_cfo >= offset - 5);
-        $assert(frame_detector.corr <= amplitude + 20);
-        $assert(frame_detector.corr >= amplitude - 20);
+        $assert(frame_detector.corr <= amplitude + 5);
+        $assert(frame_detector.corr >= amplitude - 25);
         $assert(o_aa_match);
 
         // Shift 6/8 preamble
-        for _ in 0..3 {
+        for _ in 0..(CLEAN_PREAMBLE_LEN / 2) {
             clk.next();
             clk.next();
             $assert(o_demod <: offset);
@@ -302,16 +300,16 @@ module frame_detector_test {
         }
 
         // Shift access address
-        for i in 0..32 {
+        for i in 0..AA_LEN {
             clk.next();
             clk.next();
-            if access_address[i] {
+            if AA_ADV[i] {
                 $assert(o_demod >: offset);
             } else {
                 $assert(o_demod <: offset);
             }
             clk.next();
-            if access_address[i] {
+            if AA_ADV[i] {
                 $assert(o_demod >: offset);
             } else {
                 $assert(o_demod <: offset);

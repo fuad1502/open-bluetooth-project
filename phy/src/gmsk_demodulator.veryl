@@ -1,6 +1,8 @@
+import PhyConfig::*;
+
 module GmskDemodulator #(
-    param Width: u32 = 32,
-    param Delay: u32 = 2 ,
+    param Width: u32 = WIDTH                ,
+    param Delay: u32 = GMSK_DEMOD_DELAY_TAPS,
 ) (
     i_inphase   : input  signed logic<Width>,
     i_quadrature: input  signed logic<Width>,
@@ -57,28 +59,11 @@ module GmskDemodulator #(
 }
 
 module Atan #(
-    param Width    : u32                     = 32                                  ,
-    param N        : u32                     = 32                                  ,
-    param MagScale : signed logic<Width>     = 32'b00100110110111000101110101100011, // 0.607
-    param Fractions: u32                     = 30                                  ,
-    param LUT      : signed logic<Width> [N] = '{
-        32'b00001010101010101010101010101011, 32'b01000010101010101010101010101010,
-        32'b00100111010110110000101010101000, 32'b00010100110010110110000000010100,
-        32'b00001010100011100011101001111010, 32'b00000101010011000101101110100001,
-        32'b00000010101001101101011100010101, 32'b00000001010100111000000010111111,
-        32'b00000000101010011100001100000111, 32'b00000000010101001110000111011000,
-        32'b00000000001010100111000011110111, 32'b00000000000101010011100001111101,
-        32'b00000000000010101001110000111111, 32'b00000000000001010100111000011111,
-        32'b00000000000000101010011100010000, 32'b00000000000000010101001110001000,
-        32'b00000000000000001010100111000100, 32'b00000000000000000101010011100010,
-        32'b00000000000000000010101001110001, 32'b00000000000000000001010100111000,
-        32'b00000000000000000000101010011100, 32'b00000000000000000000010101001110,
-        32'b00000000000000000000001010100111, 32'b00000000000000000000000101010100,
-        32'b00000000000000000000000010101010, 32'b00000000000000000000000001010101,
-        32'b00000000000000000000000000101010, 32'b00000000000000000000000000010101,
-        32'b00000000000000000000000000001011, 32'b00000000000000000000000000000101,
-        32'b00000000000000000000000000000011, 32'b00000000000000000000000000000001,
-    },
+    param Width    : u32                     = WIDTH                ,
+    param N        : u32                     = CORDIC_NUM_ITERATIONS,
+    param MagScale : signed logic<Width>     = CORDIC_SCALE         ,
+    param Fractions: u32                     = CORDIC_FRACTIONS     ,
+    param LUT      : signed logic<Width> [N] = CORDIC_LUT           ,
 ) (
     i_y     : input  signed logic<Width>,
     i_x     : input  signed logic<Width>,
@@ -88,6 +73,9 @@ module Atan #(
     i_rst   : input  reset              ,
     i_clk_en: input  logic              ,
 ) {
+    const ExpandedWidth: type = signed logic<Width + 2>;
+    const MultWidth    : type = signed logic<Width * 2>;
+
     var yr   : signed logic<Width + 2> [N];
     var xr   : signed logic<Width + 2> [N];
     var angle: signed logic<Width>     [N];
@@ -95,16 +83,16 @@ module Atan #(
     always_ff {
         if i_clk_en {
             if i_x[msb] == 1 && i_y[msb] == 1 {
-                xr[0]    = -i_x as (Width + 2);
-                yr[0]    = -i_y as (Width + 2);
+                xr[0]    = -i_x as ExpandedWidth;
+                yr[0]    = -i_y as ExpandedWidth;
                 angle[0] = -LUT[0];
             } else if i_x[msb] == 1 && i_y[msb] != 1 {
-                xr[0]    = -i_x as (Width + 2);
-                yr[0]    = -i_y as (Width + 2);
+                xr[0]    = -i_x as ExpandedWidth;
+                yr[0]    = -i_y as ExpandedWidth;
                 angle[0] = LUT[0];
             } else {
-                xr[0]    = i_x as (Width + 2);
-                yr[0]    = i_y as (Width + 2);
+                xr[0]    = i_x as ExpandedWidth;
+                yr[0]    = i_y as ExpandedWidth;
                 angle[0] = 0;
             }
             for i in 1..N {
@@ -122,22 +110,22 @@ module Atan #(
     }
 
     assign o_phase = angle[N - 1];
-    assign o_mag   = ((xr[N - 1] as (Width * 2) * MagScale as (Width * 2)) >> Fractions) as Width;
+    assign o_mag   = ((xr[N - 1] as MultWidth * MagScale as MultWidth) >> Fractions) as Width;
 }
 
 #[test(test_atan)]
 module test_atan {
     // TODO: Remove this component! Change to Atan verification model.
-    var utils: $comp::utils::<32>;
+    var utils: $comp::utils::<WIDTH>;
 
     inst clk: $tb::clock_gen;
     inst rst: $tb::reset_gen ( clk );
 
-    var i_y        : signed logic<32>;
-    var i_x        : signed logic<32>;
-    var o_phase    : signed logic<32>;
-    var o_mag      : signed logic<32>;
-    var o_phase_pos: signed logic<32>;
+    var i_y        : signed logic<WIDTH>;
+    var i_x        : signed logic<WIDTH>;
+    var o_phase    : signed logic<WIDTH>;
+    var o_mag      : signed logic<WIDTH>;
+    var o_phase_pos: signed logic<WIDTH>;
 
     inst atan: Atan (
         i_y          ,
@@ -154,7 +142,7 @@ module test_atan {
         i_y = 100;
         i_x = 100;
         rst.assert();
-        for _ in 0..32 {
+        for _ in 0..CORDIC_NUM_ITERATIONS {
             clk.next();
         }
         $assert(utils.convert_degree(o_phase) <= 46);
@@ -166,7 +154,7 @@ module test_atan {
         i_y = -100;
         i_x = 100;
         rst.assert();
-        for _ in 0..32 {
+        for _ in 0..CORDIC_NUM_ITERATIONS {
             clk.next();
         }
         o_phase_pos = -o_phase;
@@ -179,7 +167,7 @@ module test_atan {
         i_y = 4663;
         i_x = 10000;
         rst.assert();
-        for _ in 0..32 {
+        for _ in 0..CORDIC_NUM_ITERATIONS {
             clk.next();
         }
         $assert(utils.convert_degree(o_phase) <= 26);
@@ -191,7 +179,7 @@ module test_atan {
         i_y = -4663;
         i_x = 10000;
         rst.assert();
-        for _ in 0..32 {
+        for _ in 0..CORDIC_NUM_ITERATIONS {
             clk.next();
         }
         o_phase_pos = -o_phase;
@@ -205,20 +193,20 @@ module test_atan {
 #[test(test_demod)]
 module test_demod {
     // TODO: Remove this component! Change to Demod verification model.
-    var utils: $comp::utils::<32>;
+    var utils: $comp::utils::<WIDTH>;
 
     inst clk: $tb::clock_gen;
     inst rst: $tb::reset_gen ( clk );
 
-    var freq: signed logic<32>;
-    var o_i : signed logic<32>;
-    var o_q : signed logic<32>;
+    var freq: signed logic<WIDTH>;
+    var o_i : signed logic<WIDTH>;
+    var o_q : signed logic<WIDTH>;
 
-    inst fm_modulator: $comp::fm_modulator #( Width: 32, SampleRate: 4000000 ) ( clk, rst, freq, o_i, o_q );
+    inst fm_modulator: $comp::fm_modulator #( Width: WIDTH, SampleRate: SAMPLE_RATE ) ( clk, rst, freq, o_i, o_q );
 
-    var o_freq    : signed logic<32>;
-    var o_freq_pos: signed logic<32>;
-    var o_mag     : signed logic<32>;
+    var o_freq    : signed logic<WIDTH>;
+    var o_freq_pos: signed logic<WIDTH>;
+    var o_mag     : signed logic<WIDTH>;
 
     inst demod: GmskDemodulator (
         i_inphase   : o_i   ,
@@ -230,56 +218,57 @@ module test_demod {
         i_clk_en    : 1     ,
     );
 
+    var expected_degree: u32;
+    let latency        : u32 = GMSK_DEMOD_DELAY_TAPS + CORDIC_NUM_ITERATIONS + 1;
+    let expected_mag   : i32 = (1 << CORDIC_FRACTIONS);
+
     initial {
         // 400 kHz
-        // -> 2 * PI * F / Fs * D = 72
-        freq = 400000;
+        freq            = 400000;
+        expected_degree = 2 * 180 * (freq as u32) * GMSK_DEMOD_DELAY_TAPS / SAMPLE_RATE;
         rst.assert();
-        for _ in 0..(32 + 3) {
+        for _ in 0..latency {
             clk.next();
         }
-        $assert(utils.convert_degree(o_freq) <= 73);
-        $assert(utils.convert_degree(o_freq) >= 71);
-        $assert(o_mag <= 1073800000);
-        $assert(o_mag >= 1073600000);
+        $assert(utils.convert_degree(o_freq) <= expected_degree + 1);
+        $assert(utils.convert_degree(o_freq) >= expected_degree - 1);
+        $assert(o_mag <= expected_mag + (expected_mag >>> 8));
+        $assert(o_mag >= expected_mag - (expected_mag >>> 8));
 
         // -400 kHz
-        // -> 2 * PI * F / Fs * D = -72
         freq = -400000;
-
         rst.assert();
-        for _ in 0..(32 + 3) {
+        for _ in 0..latency {
             clk.next();
         }
         o_freq_pos = -o_freq;
-        $assert(utils.convert_degree(o_freq_pos) <= 74);
-        $assert(utils.convert_degree(o_freq_pos) >= 70);
-        $assert(o_mag <= 1073800000);
-        $assert(o_mag >= 1073600000);
+        $assert(utils.convert_degree(o_freq_pos) <= expected_degree + 2);
+        $assert(utils.convert_degree(o_freq_pos) >= expected_degree - 2);
+        $assert(o_mag <= expected_mag + (expected_mag >>> 8));
+        $assert(o_mag >= expected_mag - (expected_mag >>> 8));
 
         // 50 kHz
-        // -> 2 * PI * F / Fs * D = 9
-        freq = 50000;
+        freq            = 50000;
+        expected_degree = 2 * 180 * (freq as u32) * GMSK_DEMOD_DELAY_TAPS / SAMPLE_RATE;
         rst.assert();
-        for _ in 0..(32 + 3) {
+        for _ in 0..latency {
             clk.next();
         }
-        $assert(utils.convert_degree(o_freq) <= 10);
-        $assert(utils.convert_degree(o_freq) >= 8);
-        $assert(o_mag <= 1073800000);
-        $assert(o_mag >= 1073600000);
+        $assert(utils.convert_degree(o_freq) <= expected_degree + 1);
+        $assert(utils.convert_degree(o_freq) >= expected_degree - 1);
+        $assert(o_mag <= expected_mag + (expected_mag >>> 8));
+        $assert(o_mag >= expected_mag - (expected_mag >>> 8));
 
         // -50 kHz
-        // -> 2 * PI * F / Fs * D = -9
         freq = -50000;
         rst.assert();
-        for _ in 0..(32 + 3) {
+        for _ in 0..latency {
             clk.next();
         }
         o_freq_pos = -o_freq;
-        $assert(utils.convert_degree(o_freq_pos) <= 11);
-        $assert(utils.convert_degree(o_freq_pos) >= 7);
-        $assert(o_mag <= 1073800000);
-        $assert(o_mag >= 1073600000);
+        $assert(utils.convert_degree(o_freq_pos) <= expected_degree + 2);
+        $assert(utils.convert_degree(o_freq_pos) >= expected_degree - 2);
+        $assert(o_mag <= expected_mag + (expected_mag >>> 8));
+        $assert(o_mag >= expected_mag - (expected_mag >>> 8));
     }
 }

@@ -1,20 +1,20 @@
+import BleConst::*;
+import PhyConfig::*;
+
 module TopEmul #(
-    param Width          : u32 = 32                             ,
-    param PDUHeaderLen   : u32 = 16                             ,
-    param PDUMaxLen      : u32 = 255 * 8                        ,
-    param CRCLen         : u32 = 24                             ,
-    param MaxReceiveCount: u32 = 4                              ,
-    param BufferDepth    : u32 = MaxReceiveCount * PDUMaxLen / 8,
+    param Width          : u32 = WIDTH                          ,
+    param MaxReceiveCount: u32 = MAX_RECEIVE_COUNT              ,
+    param BufferDepth    : u32 = MaxReceiveCount * PDU_MAX_BYTES,
 ) (
-    i_aa           : input  logic<32>                       ,
-    i_ch_idx       : input  logic<6>                        ,
+    i_aa           : input  logic<AA_LEN>                   ,
+    i_ch_idx       : input  logic<CH_IDX_LEN>               ,
     i_abort        : input  logic                           ,
-    o_header       : output logic<PDUHeaderLen>             ,
-    o_timestamp    : output logic<64>                       ,
-    o_aa           : output logic<32>                       ,
-    o_ch_idx       : output logic<6>                        ,
+    o_header       : output logic<PDU_HEADER_LEN>           ,
+    o_timestamp    : output logic<TIMESTAMP_WIDTH>          ,
+    o_aa           : output logic<AA_LEN>                   ,
+    o_ch_idx       : output logic<CH_IDX_LEN>               ,
     o_valid        : output logic                           ,
-    o_pdu_len      : output logic<$clog2(PDUMaxLen / 8 + 1)>,
+    o_pdu_len      : output logic<$clog2(PDU_MAX_BYTES + 1)>,
     o_header_detect: output logic                           ,
     o_pdu_detect   : output logic                           ,
     i_buf_read_ptr : input  logic<$clog2(BufferDepth)>      ,
@@ -55,7 +55,7 @@ module TopEmul #(
 }
 
 module IQEmulator #(
-    param Width: u32 = 32,
+    param Width: u32 = WIDTH,
 ) (
     o_inphase   : output signed logic<Width>,
     o_quadrature: output signed logic<Width>,
