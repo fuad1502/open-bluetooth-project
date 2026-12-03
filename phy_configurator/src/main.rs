@@ -1,4 +1,8 @@
-use std::fs;
+use std::{
+    error::Error,
+    fs,
+    path::{Path, PathBuf},
+};
 
 use minijinja::{Environment, value::Serde};
 use serde::{Deserialize, Serialize};
@@ -80,23 +84,34 @@ fn to_fixed(value: f32, width: u32, fractions: u32) -> String {
 }
 
 fn main() {
-    let config_toml_path = String::from(env!("CARGO_MANIFEST_DIR")) + "/config/phy_config.toml";
-    let toml_str = fs::read_to_string(&config_toml_path).unwrap();
-    let phy_config: PhyConfig = toml::from_str(&toml_str).unwrap();
+    let mut config_toml_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    config_toml_path.push("config");
+    config_toml_path.push("phy_config.toml");
 
-    let veryl_template_path =
-        String::from(env!("CARGO_MANIFEST_DIR")) + "/config/phy_config.veryl.j2";
-    let veryl_template_str = fs::read_to_string(&veryl_template_path).unwrap();
+    let mut veryl_template_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    veryl_template_path.push("config");
+    veryl_template_path.push("phy_config.veryl.j2");
+
+    generate_phy_config(&config_toml_path, &veryl_template_path).unwrap();
+}
+
+fn generate_phy_config(
+    config_toml_path: &Path,
+    veryl_template_path: &Path,
+) -> Result<String, Box<dyn Error>> {
+    let toml_str = fs::read_to_string(config_toml_path).unwrap();
+    let veryl_template_str = fs::read_to_string(&veryl_template_path)?;
+
+    let phy_config: PhyConfig = toml::from_str(&toml_str)?;
+
     let mut env = Environment::new();
-
-    env.add_template("veryl_template", &veryl_template_str)
-        .unwrap();
+    env.add_template("veryl_template", &veryl_template_str)?;
     env.add_function("calculate_fir_taps", calculate_fir_taps);
     env.add_function("calculate_cordic_lut", calculate_cordic_lut);
     env.add_filter("from_db", from_db);
     env.add_filter("to_right_shifts", to_right_shifts);
     env.add_filter("to_fixed", to_fixed);
 
-    let tmpl = env.get_template("veryl_template").unwrap();
-    println!("{}", tmpl.render(Serde(phy_config)).unwrap());
+    let tmpl = env.get_template("veryl_template")?;
+    Ok(tmpl.render(Serde(phy_config))?.to_string())
 }
