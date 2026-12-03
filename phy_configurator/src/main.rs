@@ -2,6 +2,7 @@ use std::{
     error::Error,
     fs,
     path::{Path, PathBuf},
+    process::Command,
 };
 
 use minijinja::{Environment, value::Serde};
@@ -64,23 +65,24 @@ struct Top {
 }
 
 fn calculate_fir_taps(num_of_taps: u32) -> Vec<f32> {
-    vec![-1.0, 2.0, 3.0]
+    vec![-1.0, 0.25, 0.125]
 }
 
 fn calculate_cordic_lut(num_of_iterations: u32) -> Vec<f32> {
-    vec![1.0, 2.0, 3.0]
+    vec![-1.0, 0.25, 0.125]
 }
 
 fn from_db(magnitude: f32) -> f32 {
-    magnitude
+    10f32.powf(magnitude / 20.0)
 }
 
 fn to_right_shifts(value: f32) -> u32 {
-    value as u32
+    f32::ceil(f32::log2(1.0 / value)) as u32
 }
 
 fn to_fixed(value: f32, width: u32, fractions: u32) -> String {
-    format!("'h{:0width$b}", value as i32 as u32, width = width as usize)
+    let value = (value * f32::exp2(fractions as f32)) as i32;
+    format!("{width}'b{:0width$b}", value as u32, width = width as usize)
 }
 
 fn main() {
@@ -92,7 +94,17 @@ fn main() {
     veryl_template_path.push("config");
     veryl_template_path.push("phy_config.veryl.j2");
 
-    generate_phy_config(&config_toml_path, &veryl_template_path).unwrap();
+    let mut veryl_output_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    veryl_output_path.pop();
+    veryl_output_path.push("phy");
+    veryl_output_path.push("src");
+    veryl_output_path.push("phy_config.veryl");
+
+    let phy_config = generate_phy_config(&config_toml_path, &veryl_template_path).unwrap();
+
+    fs::write(&veryl_output_path, phy_config).unwrap();
+
+    veryl_format(&veryl_output_path);
 }
 
 fn generate_phy_config(
@@ -114,4 +126,15 @@ fn generate_phy_config(
 
     let tmpl = env.get_template("veryl_template")?;
     Ok(tmpl.render(Serde(phy_config))?.to_string())
+}
+
+fn veryl_format(veryl_file_path: &Path) {
+    let veryl_file_path_str = veryl_file_path.to_str().unwrap();
+    let veryl_file_dir = veryl_file_path.parent().unwrap();
+    Command::new("veryl")
+        .current_dir(&veryl_file_dir)
+        .arg("fmt")
+        .arg(veryl_file_path_str)
+        .status()
+        .expect(&format!("Failed to format {veryl_file_path_str}"));
 }
