@@ -1,5 +1,6 @@
 use std::{
     error::Error,
+    f32::consts::PI,
     fs,
     path::{Path, PathBuf},
     process::Command,
@@ -68,8 +69,22 @@ fn calculate_fir_taps(num_of_taps: u32) -> Vec<f32> {
     vec![-1.0, 0.25, 0.125]
 }
 
-fn calculate_cordic_lut(num_of_iterations: u32) -> Vec<f32> {
-    vec![-1.0, 0.25, 0.125]
+fn calculate_cordic_lut(num_of_iterations: u32, width: u32, delay: u32) -> Vec<f32> {
+    let mut degrees = (0..(num_of_iterations - 1))
+        .map(|i| f32::atan(f32::exp2(-(i as f32))))
+        .collect::<Vec<f32>>();
+    degrees.insert(0, PI);
+
+    degrees
+        .iter()
+        .map(|degree| degree_to_cordic_entry(*degree, width, delay))
+        .collect()
+}
+
+fn degree_to_cordic_entry(degree: f32, width: u32, delay: u32) -> f32 {
+    let max_deviation = 2.0 * PI * (250e3 + 150e3) / 4e6 * delay as f32 * 1.2;
+    let max_value = 2f32.powi(width as i32 - 1) - 1.0;
+    degree.rem_euclid(max_deviation) / max_deviation * max_value
 }
 
 fn from_db(magnitude: f32) -> f32 {
@@ -92,7 +107,7 @@ fn main() {
 
     let mut veryl_template_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     veryl_template_path.push("config");
-    veryl_template_path.push("phy_config.veryl.j2");
+    veryl_template_path.push("phy_config.veryl.jinja");
 
     let mut veryl_output_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     veryl_output_path.pop();

@@ -10,7 +10,7 @@ r = 5
 fir_num_of_taps = 31
 
 [frame_detector]
-aa_match_threshold = 0.8
+aa_match_threshold = 0.5
 iq_magnitude_threshold_db = -60
 
 [gfsk_demodulator]
