@@ -1,0 +1,31 @@
+width = 32
+sps = 4
+iq_sample_rate = 20000000
+sample_rate = 4000000
+
+[cic]
+stages = 4
+n = 2
+r = 5
+fir_num_of_taps = 31
+
+[frame_detector]
+aa_match_threshold = 0.8
+iq_magnitude_threshold_db = -60
+
+[gfsk_demodulator]
+delay_taps = 2
+
+[cordic]
+num_of_iterations = 32
+
+[bit_detector]
+gardner_loop_threshold = 0.5
+gardner_loop_kp = 0.25
+coarse_phase_acquisition_symbols = 4
+
+[bit_processing]
+frame_found_timeout = 50
+
+[top]
+max_receive_count = 4
