@@ -198,7 +198,7 @@ module test_demod {
     inst clk: $tb::clock_gen;
     inst rst: $tb::reset_gen ( clk );
 
-    var freq: signed logic<WIDTH>;
+    var freq: signed logic<32>   ;
     var o_i : signed logic<WIDTH>;
     var o_q : signed logic<WIDTH>;
 

@@ -151,8 +151,9 @@ fn to_right_shifts(value: f32) -> u32 {
 }
 
 fn to_fixed(value: f32, width: u32, fractions: u32) -> String {
-    let value = (value * f32::exp2(fractions as f32)) as i32;
-    format!("{width}'b{:0width$b}", value as u32, width = width as usize)
+    let value =
+        (value * f32::exp2(fractions as f32)) as i32 as u32 & ((1usize << width) - 1) as u32;
+    format!("{width}'b{:0width$b}", value, width = width as usize)
 }
 
 fn main() {
