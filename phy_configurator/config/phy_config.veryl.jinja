@@ -11,7 +11,7 @@ package PhyConfig {
     const CIC_R              : u32                                       = IQ_SAMPLE_RATE / SAMPLE_RATE;
     const CIC_FIR_FRACTIONS  : u32                                       = WIDTH - 5;
     const CIC_FIR_NUM_OF_TAPS: u32                                       = {{ cic.fir_num_of_taps }};
-    const CIC_FIR_TAPS       : signed logic<WIDTH> [CIC_FIR_NUM_OF_TAPS] = '{ {%- for tap in calculate_fir_taps(cic.fir_num_of_taps) %}
+    const CIC_FIR_TAPS       : signed logic<WIDTH> [CIC_FIR_NUM_OF_TAPS] = '{ {%- for tap in calculate_fir_taps(cic.fir_num_of_taps, sample_rate, cic.n, iq_sample_rate / sample_rate, cic.stages) %}
         {{ tap | to_fixed(width, width - 5) }},
     {%- endfor %}
     };

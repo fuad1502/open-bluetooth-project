@@ -7,6 +7,7 @@ use std::{
 };
 
 use minijinja::{Environment, value::Serde};
+use rustfft::{FftPlanner, num_complex::Complex};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize, Serialize, Debug)]
@@ -65,8 +66,62 @@ struct Top {
     max_receive_count: u32,
 }
 
-fn calculate_fir_taps(num_of_taps: u32) -> Vec<f32> {
-    vec![-1.0, 0.25, 0.125]
+fn calculate_fir_taps(num_of_taps: u32, sample_rate: u32, n: u32, r: u32, stages: u32) -> Vec<f32> {
+    let passband_norm = 1e6 / sample_rate as f32;
+    let stopband_norm = passband_norm + 0.1;
+    let fft_len = 501;
+    let group_delay = (num_of_taps as f32 - 1.0) / 2.0;
+
+    // Calculate desired frequency response
+    let real_resp = (0..=(fft_len / 2)).map(|i| {
+        let freq_norm = i as f32 / fft_len as f32;
+
+        let mag = if freq_norm < passband_norm {
+            (sinc(freq_norm / r as f32) / sinc(freq_norm * n as f32)).powi(stages as i32)
+        } else if freq_norm < stopband_norm {
+            let passband_edge_gain = (sinc(passband_norm / r as f32)
+                / sinc(passband_norm * n as f32))
+            .powi(stages as i32);
+            passband_edge_gain
+                - (freq_norm - passband_norm) / (stopband_norm - passband_norm) * passband_edge_gain
+        } else {
+            0.0
+        };
+
+        let phase = -2.0 * PI * i as f32 / fft_len as f32 * group_delay;
+        mag * Complex::exp(Complex::i() * phase)
+    });
+    let conj_resp = real_resp
+        .clone()
+        .rev()
+        .take(fft_len / 2)
+        .map(|resp| resp.conj());
+    let mut resp: Vec<Complex<f32>> = real_resp.chain(conj_resp).collect();
+
+    // Calculate IFFT
+    let mut planner = FftPlanner::new();
+    let fft = planner.plan_fft_inverse(fft_len);
+    fft.process(&mut resp);
+
+    // Truncate
+    let impulse_response: Vec<f32> = resp
+        .iter()
+        .take(num_of_taps as usize)
+        .map(|resp| resp.re / fft_len as f32)
+        .collect();
+
+    // Apply Hamming window
+    let res = hamming(&impulse_response);
+
+    // Calculate scale correction
+    let dc_gain = (r as f32 * n as f32).powi(stages as i32);
+    let truncation = stages as f32 * (r as f32 * n as f32).log2().ceil();
+    let scale_correction = truncation.exp2() / dc_gain;
+    let clip_margin = 0.9;
+
+    res.iter()
+        .map(|resp| resp * scale_correction * clip_margin)
+        .collect()
 }
 
 fn calculate_cordic_lut(num_of_iterations: u32, width: u32, delay: u32) -> Vec<f32> {
@@ -127,7 +182,7 @@ fn generate_phy_config(
     veryl_template_path: &Path,
 ) -> Result<String, Box<dyn Error>> {
     let toml_str = fs::read_to_string(config_toml_path).unwrap();
-    let veryl_template_str = fs::read_to_string(&veryl_template_path)?;
+    let veryl_template_str = fs::read_to_string(veryl_template_path)?;
 
     let phy_config: PhyConfig = toml::from_str(&toml_str)?;
 
@@ -147,9 +202,26 @@ fn veryl_format(veryl_file_path: &Path) {
     let veryl_file_path_str = veryl_file_path.to_str().unwrap();
     let veryl_file_dir = veryl_file_path.parent().unwrap();
     Command::new("veryl")
-        .current_dir(&veryl_file_dir)
+        .current_dir(veryl_file_dir)
         .arg("fmt")
         .arg(veryl_file_path_str)
         .status()
-        .expect(&format!("Failed to format {veryl_file_path_str}"));
+        .unwrap_or_else(|_| panic!("Failed to format {veryl_file_path_str}"));
+}
+
+fn sinc(x: f32) -> f32 {
+    if x == 0.0 {
+        1.0
+    } else {
+        let px = PI * x;
+        px.sin() / px
+    }
+}
+
+fn hamming(resp: &[f32]) -> Vec<f32> {
+    let length = resp.len();
+    resp.iter()
+        .enumerate()
+        .map(|(i, e)| e * (0.54 - 0.46 * f32::cos(2.0 * PI * i as f32 / length as f32)))
+        .collect()
 }
