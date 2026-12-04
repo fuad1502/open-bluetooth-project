@@ -1,3 +1,5 @@
+![SamBLE: Open Source Bluetooth LE SoC](assets/banner.png)
+
 # SamBLE 🌶️
 
 *SamBLE* is an open source Bluetooth LE SoC project. It *aims* to provide
