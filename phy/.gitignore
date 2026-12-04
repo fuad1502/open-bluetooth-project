@@ -6,3 +6,7 @@
 
 # Verilator
 obj_dir/
+
+# PHY config
+phy_config.toml
+phy_config.veryl

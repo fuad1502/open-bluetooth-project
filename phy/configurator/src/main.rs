@@ -158,16 +158,16 @@ fn to_fixed(value: f32, width: u32, fractions: u32) -> String {
 
 fn main() {
     let mut config_toml_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    config_toml_path.push("config");
+    config_toml_path.pop();
     config_toml_path.push("phy_config.toml");
 
     let mut veryl_template_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    veryl_template_path.push("config");
+    veryl_template_path.pop();
+    veryl_template_path.push("src");
     veryl_template_path.push("phy_config.veryl.jinja");
 
     let mut veryl_output_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     veryl_output_path.pop();
-    veryl_output_path.push("phy");
     veryl_output_path.push("src");
     veryl_output_path.push("phy_config.veryl");
 
