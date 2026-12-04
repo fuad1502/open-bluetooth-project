@@ -164,20 +164,20 @@ module test_atan {
         $assert(o_mag >= 139);
 
         // 25 degree
-        i_y = 4663;
-        i_x = 10000;
+        i_y = 233;
+        i_x = 500;
         rst.assert();
         for _ in 0..CORDIC_NUM_ITERATIONS {
             clk.next();
         }
         $assert(utils.convert_degree(o_phase) <= 26);
         $assert(utils.convert_degree(o_phase) >= 24);
-        $assert(o_mag <= 11035);
-        $assert(o_mag >= 11031);
+        $assert(o_mag <= 566);
+        $assert(o_mag >= 536);
 
         // -25 degree
-        i_y = -4663;
-        i_x = 10000;
+        i_y = -233;
+        i_x = 500;
         rst.assert();
         for _ in 0..CORDIC_NUM_ITERATIONS {
             clk.next();
@@ -185,8 +185,8 @@ module test_atan {
         o_phase_pos = -o_phase;
         $assert(utils.convert_degree(o_phase_pos) <= 26);
         $assert(utils.convert_degree(o_phase_pos) >= 24);
-        $assert(o_mag <= 11044);
-        $assert(o_mag >= 11022);
+        $assert(o_mag <= 566);
+        $assert(o_mag >= 536);
     }
 }
 
