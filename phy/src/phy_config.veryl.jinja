@@ -11,7 +11,8 @@ package PhyConfig {
     const CIC_R              : u32                                       = IQ_SAMPLE_RATE / SAMPLE_RATE;
     const CIC_FIR_FRACTIONS  : u32                                       = WIDTH - 5;
     const CIC_FIR_NUM_OF_TAPS: u32                                       = {{ cic.fir_num_of_taps }};
-    const CIC_FIR_TAPS       : signed logic<WIDTH> [CIC_FIR_NUM_OF_TAPS] = '{ {%- for tap in calculate_fir_taps(cic.fir_num_of_taps, sample_rate, cic.n, iq_sample_rate / sample_rate, cic.stages) %}
+    const CIC_FIR_TAPS       : signed logic<WIDTH> [CIC_FIR_NUM_OF_TAPS] = '{
+    {%- for tap in calculate_fir_taps(cic.fir_num_of_taps, sample_rate, cic.n, iq_sample_rate / sample_rate, cic.stages) %}
         {{ tap | to_fixed(width, width - 5) }},
     {%- endfor %}
     };
@@ -28,7 +29,8 @@ package PhyConfig {
     const CORDIC_FRACTIONS     : u32                                         = WIDTH - 2;
     const CORDIC_SCALE         : signed logic<WIDTH>                         = {{ 0.6072 | to_fixed(width, width - 2) }};
     const CORDIC_NUM_ITERATIONS: u32                                         = {{ cordic.num_of_iterations }};
-    const CORDIC_LUT           : signed logic<WIDTH> [CORDIC_NUM_ITERATIONS] = '{ {%- for entry in calculate_cordic_lut(cordic.num_of_iterations, width, gfsk_demodulator.delay_taps) %}
+    const CORDIC_LUT           : signed logic<WIDTH> [CORDIC_NUM_ITERATIONS] = '{ 
+    {%- for entry in calculate_cordic_lut(cordic.num_of_iterations, width, gfsk_demodulator.delay_taps) %}
         {{ entry | to_fixed(width, 0) }},
     {%- endfor %}
     };
