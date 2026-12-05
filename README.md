@@ -48,7 +48,7 @@ Bluetooth LE channel.
     Some dependencies should be readily available from your package manager, for example:
 
     ```sh
-    sudo apt install python3 make verilator
+    sudo apt install python3 make verilator openocd
     ```
     Note that the `verilator` version available from your package repository
     might be incompatible, if so, install the latest version at the time of
