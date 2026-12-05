@@ -63,6 +63,16 @@ Bluetooth LE channel.
     - [Veryl](https://veryl-lang.org/install/) (tested on v0.22.1)
     - [LiteX](https://github.com/enjoy-digital/litex/wiki/Installation)
 
+    Optionally to run it on a Zynq-7000 PYNQ-Z2 board, install [AMD/Xilinx
+    Vivado Design
+    Suite](https://www.amd.com/en/products/software/adaptive-socs-and-fpgas/vivado.html)
+    and source `settings64.sh` from your shell startup script:
+
+    ```sh
+    # Adjust according to your installation directory
+    source $HOME/Xilinx/2025.1.1/Vivado/settings64.sh 
+    ```
+
 2. Prepare `phy_config.toml`
 
     ```sh
@@ -74,9 +84,17 @@ Bluetooth LE channel.
 
     ```sh
     # Activate LiteX Python virtual environment, e.g. `pyenv activate litex`
-    make all  # build PHY, SoC, and firmware
+    make app  # build PHY, SoC, and firmware
     make test # test PHY & dependencies
     make run  # simulate SoC with Verilator
+    ```
+4. Optionally, to run the SoC + bare metal firmware on Zynq-7000 PYNQ-Z2 board:
+
+    ```sh
+    # Activate LiteX Python virtual environment, e.g. `pyenv activate litex`
+    make bitstream # build, PHY, SoC, and firmware
+    make load-hw   # upload bitstream to connected PYNQ-Z2
+    make run-hw    # configure PS7 UART bridge and open terminal
     ```
 ## Why is it called SamBLE?
 
