@@ -7,6 +7,9 @@ use std::{
 };
 
 use minijinja::{Environment, value::Serde};
+use ndarray::Array1;
+use ndarray_npy::read_npy;
+use num_complex::Complex32;
 use rustfft::{FftPlanner, num_complex::Complex};
 use serde::{Deserialize, Serialize};
 
@@ -23,6 +26,7 @@ struct PhyConfig {
     bit_detector: BitDetector,
     bit_processing: BitProcessing,
     top: Top,
+    emulator: Emulator,
 }
 
 #[derive(Deserialize, Serialize, Debug)]
@@ -64,6 +68,11 @@ struct BitProcessing {
 #[derive(Deserialize, Serialize, Debug)]
 struct Top {
     max_receive_count: u32,
+}
+
+#[derive(Deserialize, Serialize, Debug)]
+struct Emulator {
+    npy_file_path: String,
 }
 
 fn calculate_fir_taps(num_of_taps: u32, sample_rate: u32, n: u32, r: u32, stages: u32) -> Vec<f32> {
@@ -176,6 +185,22 @@ fn main() {
     fs::write(&veryl_output_path, phy_config).unwrap();
 
     veryl_format(&veryl_output_path);
+
+    let mut veryl_template_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    veryl_template_path.pop();
+    veryl_template_path.push("src");
+    veryl_template_path.push("top_emul.veryl.jinja");
+
+    let mut veryl_output_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    veryl_output_path.pop();
+    veryl_output_path.push("src");
+    veryl_output_path.push("top_emul.veryl");
+
+    let top_emul = generate_top_emul(&config_toml_path, &veryl_template_path).unwrap();
+
+    fs::write(&veryl_output_path, top_emul).unwrap();
+
+    veryl_format(&veryl_output_path);
 }
 
 fn generate_phy_config(
@@ -197,6 +222,72 @@ fn generate_phy_config(
 
     let tmpl = env.get_template("veryl_template")?;
     Ok(tmpl.render(Serde(phy_config))?.to_string())
+}
+
+fn generate_top_emul(
+    config_toml_path: &Path,
+    veryl_template_path: &Path,
+) -> Result<String, Box<dyn Error>> {
+    let toml_str = fs::read_to_string(config_toml_path).unwrap();
+    let veryl_template_str = fs::read_to_string(veryl_template_path)?;
+
+    let phy_config: PhyConfig = toml::from_str(&toml_str)?;
+
+    let mut env = Environment::new();
+    env.add_template("veryl_template", &veryl_template_str)?;
+    env.add_function(
+        "calculate_inphase_data",
+        calculate_inphase_data(PathBuf::from(config_toml_path)),
+    );
+    env.add_function(
+        "calculate_quadrature_data",
+        calculate_quadrature_data(PathBuf::from(config_toml_path)),
+    );
+    env.add_filter("to_fixed", to_fixed);
+    env.add_filter("size", size(PathBuf::from(config_toml_path)));
+
+    let tmpl = env.get_template("veryl_template")?;
+    Ok(tmpl.render(Serde(phy_config))?.to_string())
+}
+
+fn calculate_inphase_data(config_toml_path: PathBuf) -> impl Fn(String) -> Vec<f32> {
+    move |npy_file_path: String| -> Vec<f32> {
+        let mut file_path = PathBuf::from(config_toml_path.parent().unwrap());
+        file_path.push(npy_file_path);
+        get_npy_data(&file_path)
+            .map(|data| data.re)
+            .into_iter()
+            .collect()
+    }
+}
+
+fn calculate_quadrature_data(config_toml_path: PathBuf) -> impl Fn(String) -> Vec<f32> {
+    move |npy_file_path: String| -> Vec<f32> {
+        let mut file_path = PathBuf::from(config_toml_path.parent().unwrap());
+        file_path.push(npy_file_path);
+        get_npy_data(&file_path)
+            .map(|data| data.im)
+            .into_iter()
+            .collect()
+    }
+}
+
+fn get_npy_data(npy_file_path: &Path) -> Array1<Complex32> {
+    match read_npy::<_, Array1<Complex32>>(&npy_file_path) {
+        Ok(signal) => signal,
+        Err(e) => panic!("Cannot open {}: {e}", npy_file_path.to_str().unwrap()),
+    }
+}
+
+fn size(config_toml_path: PathBuf) -> impl Fn(String) -> u32 {
+    move |npy_file_path: String| -> u32 {
+        let mut file_path = PathBuf::from(config_toml_path.parent().unwrap());
+        file_path.push(npy_file_path);
+        match read_npy::<_, Array1<Complex32>>(&file_path) {
+            Ok(signal) => signal.len() as u32,
+            Err(e) => panic!("Cannot open {}: {e}", file_path.to_str().unwrap()),
+        }
+    }
 }
 
 fn veryl_format(veryl_file_path: &Path) {

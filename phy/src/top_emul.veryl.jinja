@@ -1,0 +1,94 @@
+import BleConst::*;
+import PhyConfig::*;
+
+module TopEmul #(
+    param Width          : u32 = WIDTH                          ,
+    param MaxReceiveCount: u32 = MAX_RECEIVE_COUNT              ,
+    param BufferDepth    : u32 = MaxReceiveCount * PDU_MAX_BYTES,
+) (
+    i_aa           : input  logic<AA_LEN>                   ,
+    i_ch_idx       : input  logic<CH_IDX_LEN>               ,
+    i_abort        : input  logic                           ,
+    o_header       : output logic<PDU_HEADER_LEN>           ,
+    o_timestamp    : output logic<TIMESTAMP_WIDTH>          ,
+    o_aa           : output logic<AA_LEN>                   ,
+    o_ch_idx       : output logic<CH_IDX_LEN>               ,
+    o_valid        : output logic                           ,
+    o_pdu_len      : output logic<$clog2(PDU_MAX_BYTES + 1)>,
+    o_header_detect: output logic                           ,
+    o_pdu_detect   : output logic                           ,
+    i_buf_read_ptr : input  logic<$clog2(BufferDepth)>      ,
+    o_buf_read_data: output logic<8>                        ,
+    o_buf_head_ptr : output logic<$clog2(BufferDepth)>      ,
+    i_buf_pop      : input  logic                           ,
+    i_clk          : input  clock                           ,
+    i_rst          : input  reset                           ,
+    i_clk_en       : input  logic                           ,
+) {
+    var o_inphase   : signed logic<Width>;
+    var o_quadrature: signed logic<Width>;
+
+    inst iq_emulator: IQEmulator ( o_inphase, o_quadrature, i_clk, i_rst, i_clk_en );
+
+    inst top: Top (
+        i_inphase      : o_inphase   ,
+        i_quadrature   : o_quadrature,
+        i_aa                         ,
+        i_ch_idx                     ,
+        i_abort                      ,
+        o_header                     ,
+        o_timestamp                  ,
+        o_aa                         ,
+        o_ch_idx                     ,
+        o_valid                      ,
+        o_pdu_len                    ,
+        o_header_detect              ,
+        o_pdu_detect                 ,
+        i_buf_read_ptr               ,
+        o_buf_read_data              ,
+        o_buf_head_ptr               ,
+        i_buf_pop                    ,
+        i_clk                        ,
+        i_rst                        ,
+        i_clk_en                     ,
+    );
+}
+
+module IQEmulator #(
+    param Width: u32 = WIDTH,
+) (
+    o_inphase   : output signed logic<Width>,
+    o_quadrature: output signed logic<Width>,
+    i_clk       : input  clock              ,
+    i_rst       : input  reset              ,
+    i_clk_en    : input  logic              ,
+) {
+    const inphase_data   : signed logic<Width> [{{emulator.npy_file_path | size}}] = '{
+    {%- for data in calculate_inphase_data(emulator.npy_file_path) %}
+        {{ data | to_fixed(width, width - 2) }},
+    {%- endfor %}
+    };
+
+    const quadrature_data: signed logic<Width> [{{emulator.npy_file_path | size}}] = '{
+    {%- for data in calculate_quadrature_data(emulator.npy_file_path) %}
+        {{ data | to_fixed(width, width - 2) }},
+    {%- endfor %}
+    };
+
+    var counter: logic<$clog2({{emulator.npy_file_path | size}})>;
+
+    always_ff {
+        if_reset {
+            counter = 0;
+        } else if i_clk_en {
+            if counter == {{emulator.npy_file_path | size}} - 1 {
+                counter = 0;
+            } else {
+                counter += 1;
+            }
+        }
+    }
+
+    assign o_inphase    = inphase_data[counter];
+    assign o_quadrature = quadrature_data[counter];
+}

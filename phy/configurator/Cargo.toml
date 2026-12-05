@@ -8,3 +8,6 @@ minijinja = { version = "3.1.0", features = ["serde"] }
 rustfft = "6.4.1"
 serde = { version = "1.0.229", features = ["derive"] }
 toml = "1.2.3"
+ndarray = "0.17.2"
+ndarray-npy = "0.11.0"
+num-complex = "0.4"

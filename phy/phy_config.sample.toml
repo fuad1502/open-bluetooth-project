@@ -29,3 +29,6 @@ frame_found_timeout = 50
 
 [top]
 max_receive_count = 4
+
+[emulator]
+npy_file_path = "test_bench/data/iq_max2830_20msps_39.npy"
