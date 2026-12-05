@@ -1,6 +1,6 @@
-![SamBLE: Open Source Bluetooth LE SoC](assets/banner.png)
+# SamBLE 🌶️ - Open Source Bluetooth LE SoC
 
-# SamBLE 🌶️
+<img src="assets/banner.png" alt="SamBLE: Open Source Bluetooth LE SoC" width="500">
 
 *SamBLE* is an open source Bluetooth LE SoC project. It *aims* to provide
 the following components:
@@ -20,7 +20,7 @@ signal (centered on the requested channel) to be available for the SoC to
 process. The RF front-end development kit is meant to provide the signal when
 doing development on an FPGA.
 
-*Add SamBLE SoC diagram here*.
+![SamBLE Architecture](assets/architecture.png)
 
 The simulation target uses I/Q signal obtained from [Bluetooth Wearable Device
 Dataset](https://github.com/edi-riga/Wearable_device_dataset) provided by the
