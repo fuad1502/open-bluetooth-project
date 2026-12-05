@@ -1,25 +1,26 @@
-BUILD_DIR?=../build/sim/
+BUILD_DIR ?= ../build/sim
+APP_BUILD_DIR = $(BUILD_DIR)/app
 
 include $(BUILD_DIR)/software/include/generated/variables.mak
 include $(SOC_DIRECTORY)/software/common.mak
 
-OBJECTS   = crt0.o main.o
+OBJECTS = $(APP_BUILD_DIR)/crt0.o $(APP_BUILD_DIR)/main.o
 
 COMMA = ,
 REGULAR_LIBS = $(filter-out $(ALWAYS_LINK_LIBS),$(LIBS))
 ALWAYS_LINK_LIBFLAGS = $(if $(ALWAYS_LINK_LIBS),-Wl$(COMMA)--whole-archive $(ALWAYS_LINK_LIBS:lib%=-l%) -Wl$(COMMA)--no-whole-archive)
 
-all: app.bin
+all: $(APP_BUILD_DIR)/app.bin
 
-%.bin: %.elf
+$(APP_BUILD_DIR)/%.bin: $(APP_BUILD_DIR)/%.elf
 	$(OBJCOPY) -O binary $< $@
 ifneq ($(OS),Windows_NT)
 	chmod -x $@
 endif
 
-vpath %.a $(PACKAGES:%=../%)
+vpath %.a $(PACKAGES:%=$(BUILD_DIR)/software/%)
 
-app.elf: $(OBJECTS)
+$(APP_BUILD_DIR)/app.elf: $(OBJECTS) linker.ld
 	$(CC) $(LDFLAGS) -T linker.ld -N -o $@ \
 		$(OBJECTS) \
 		$(PACKAGES:%=-L$(BUILD_DIR)/software/%) \
@@ -39,13 +40,15 @@ endif
 
 VPATH = $(BIOS_DIRECTORY):$(BIOS_DIRECTORY)/cmds:$(CPU_DIRECTORY)
 
-%.o: %.c
+$(APP_BUILD_DIR)/%.o: %.c
+	@mkdir -p $(@D)
 	$(compile)
 
-%.o: %.S
+$(APP_BUILD_DIR)/%.o: %.S
+	@mkdir -p $(@D)
 	$(assemble)
 
 clean:
-	$(RM) $(OBJECTS) app.elf app.bin .*~ *~
+	$(RM) $(OBJECTS) $(OBJECTS:.o=.d) $(APP_BUILD_DIR)/app.elf $(APP_BUILD_DIR)/app.elf.map $(APP_BUILD_DIR)/app.bin .*~ *~
 
 .PHONY: all clean

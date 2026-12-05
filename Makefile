@@ -1,23 +1,49 @@
 .PHONY: all
-all: app
+all: app bitstream
 
 .PHONY: test
 test: test_bench_test configurator_test phy_test
 
+SOC_ARGS ?= --integrated-rom-size=0x20000 --integrated-sram-size=0x10000
+
 .PHONY: run
 run: app
-	@cd soc && python3 sim_target.py --integrated-main-ram-size=0x40000 --integrated-rom-init=app/app.bin
+	@cd soc && python3 sim_target.py $(SOC_ARGS) --integrated-rom-init=build/sim/app/app.bin
 
-# Build targets
+.PHONY: run-hw
+run-hw:
+	@pkill -9 -x hw_server
+	@pkill -9 -x cs_server
+	@openocd -f soc/openocd/pynq_z2.cfg -f soc/openocd/bridge_uart.tcl
+	@litex_term /dev/ttyUSB1 --speed 115200
+
+.PHONY: load-hw
+load-hw:
+	@cd soc && python3 pynq_z2_target.py $(PYNQ_ARGS) --load
+
+# Build sim targets
 .PHONY: app
 app: soc
-	@cd soc/app && make
+	@$(MAKE) -C soc/app BUILD_DIR=../build/sim
 
 .PHONY: soc
-soc: phy soc/ble_phy.py soc/pynq_z2_target.py soc/sim_target.py
-	@echo "INFO: Building LiteX SoC"
-	@cd soc && python3 sim_target.py --integrated-main-ram-size=0x40000 --no-compile-gateware
+soc: phy
+	@cd soc && python3 sim_target.py $(SOC_ARGS) --no-compile-gateware
 
+# Build hw targets
+.PHONY: bitstream
+bitstream: app-hw
+	@cd soc && python3 pynq_z2_target.py $(SOC_ARGS) --integrated-rom-init=build/tul_pynq_z2/app/app.bin --build
+
+.PHONY: app-hw
+app-hw: soc-hw
+	@$(MAKE) -C soc/app BUILD_DIR=../build/tul_pynq_z2
+
+.PHONY: soc-hw
+soc-hw: phy
+	@cd soc && python3 pynq_z2_target.py $(SOC_ARGS) --build --no-compile-gateware
+
+# Build PHY
 .PHONY: phy
 phy: phy/src/phy_config.veryl
 	@echo "INFO: Building Veryl project"
@@ -49,8 +75,11 @@ phy_test: phy
 
 .PHONY: clean
 clean:
-	@cd soc/app && make clean
-	@cd soc && rm -rf build/sim
-	@cd phy && veryl clean
-	@cd phy/test_bench && cargo clean
-	@cd phy/configurator && cargo clean
+	-@$(MAKE) -C soc/app BUILD_DIR=../build/sim clean
+	-@$(MAKE) -C soc/app BUILD_DIR=../build/tul_pynq_z2 clean
+	-@rm -rf soc/build
+	-@rm -f soc/vivado.*
+	-@rm -f phy/phy_config.veryl phy/top_emul.veryl
+	-@cd phy && veryl clean
+	-@cd phy/test_bench && cargo clean
+	-@cd phy/configurator && cargo clean
