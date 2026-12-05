@@ -76,7 +76,7 @@ Bluetooth LE channel.
     ```
 ## PHY Architecture
 
-*Insert PHY architecture here*.
+![Receiver PHY Architecture](assets/receiver-phy.png)
 
 ## Why is it called SamBLE?
 
