@@ -9,4 +9,7 @@ obj_dir/
 
 # PHY config
 phy_config.toml
+
+# Jinja artifacts
 phy_config.veryl
+top_emul.veryl
