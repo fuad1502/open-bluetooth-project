@@ -1,8 +1,4 @@
-<p align="center">
-    <img src="assets/banner.png" alt="SamBLE: Open Source Bluetooth LE SoC" width="350">
-</p>
-
-# SamBLE Open Source Bluetooth LE SoC
+![SamBLE Banner](assets/banner.jpeg)
 
 > [!NOTE]
 > SamBLE is still a work in progress, see [progress section](#progress) for
