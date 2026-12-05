@@ -7,7 +7,7 @@
 *SamBLE* is an open source Bluetooth LE SoC project. It *aims* to provide
 the following components:
 
-- Bluetooth 6.0 LE PHY RTL (written in [Veryl](https://veryl-lang.org))
+- Bluetooth LE PHY RTL (written in [Veryl](https://veryl-lang.org))
 - [LiteX RISC-V SoC](https://github.com/enjoy-digital/litex) integration
 - [Apache NimBLE](https://github.com/apache/mynewt-nimble) Bluetooth LE stack integration
 - RF front-end development kit
@@ -22,11 +22,11 @@ doing development on an FPGA.
 
 The simulation target uses I/Q signal obtained from [Bluetooth Wearable Device
 Dataset](https://github.com/edi-riga/Wearable_device_dataset) provided by the
-[Institue of Electronics and Computer Science](https://www.edi.lv/en). The raw
-dataset contains 100 MSPS I/Q signal data obtained from real devcies captured
-using SDR in an RF isolated environment. The Python simulation project (`sim/`)
-converts the raw data into the expected 20 MSPS data centered around a specific
-Bluetooth LE channel.
+[EDI Institue of Electronics and Computer Science](https://www.edi.lv/en). The
+raw dataset contains 100 MSPS I/Q signal data obtained from real devcies
+captured using SDR in an RF isolated environment. The Python simulation project
+(`sim/`) converts the raw data into the expected 20 MSPS data centered around a
+specific Bluetooth LE channel.
 
 ## PHY Architecture
 
@@ -104,6 +104,6 @@ Indonesian words.
 - [Bluetooth Wearable Device Dataset](https://github.com/edi-riga/Wearable_device_dataset)
 - [Veryl](https://veryl-lang.org)
 - [Verilator](https://verilator.org)
-- [CIC filter](https://www.dsprelated.com/showarticle/1337.php)
 - [LiteX RISC-V SoC](https://github.com/enjoy-digital/litex)
+- [CIC filter](https://www.dsprelated.com/showarticle/1337.php)
 - [CORDIC](https://www.allaboutcircuits.com/technical-articles/an-introduction-to-the-cordic-algorithm/)
